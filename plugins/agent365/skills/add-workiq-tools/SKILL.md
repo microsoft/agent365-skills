@@ -29,7 +29,7 @@ hooks:
         2. a365 develop list-available was run, results were shown to the user, and the selection options were populated from the CLI output (not a hardcoded list).
         3. a365 develop add-mcp-servers was run for the selected WorkIQ servers.
         4. ToolingManifest.json now contains the selected WorkIQ server entries.
-        5. McpToolRegistrationService (or equivalent) is wired in the agent code.
+        5. McpToolRegistrationService (or equivalent) is wired in the agent code. If the project resolves Agent 365 tooling SDK 3.x, the per-turn MCP lifecycle is wired too (.NET: GetMcpToolSetAsync with await using, or RemoveToolServersAsync on a per-turn Kernel.Clone(); Node.js OpenAI/LangChain: closeToolServers in finally; Python: a per-turn service whose cleanup method runs in finally). If it resolves 2.x, the summary includes the 2.x upgrade note.
         6. User was informed about the permissions step (a365 setup permissions mcp or a365 setup all).
         7. User was shown how to get a dev token with a365 develop get-token.
         8. Build/compile succeeds (dotnet build, npm run build, or pip install check).
@@ -72,7 +72,7 @@ This skill adds WorkIQ MCP tool servers to an existing A365 agent using the A365
 **How it works:**
 1. `a365 develop list-available` — shows the catalog of available MCP servers
 2. `a365 develop add-mcp-servers` — adds selected servers to `ToolingManifest.json`
-3. Agent code is wired to load those tools at runtime via `GetMcpToolsAsync`
+3. Agent code is wired to load those tools at runtime for each turn — on Agent 365 SDK 3.x, with the MCP connections closed when the turn ends (see §4.0)
 4. Permissions are applied separately by a developer or Global Administrator
 
 All changes are **additive** and **idempotent** — rerunning is safe.
@@ -355,7 +355,50 @@ The wiring pattern depends on **both** `programmingLanguage` and `agentStack` fr
 
 For every branch:
 1. Mark new code with `// A365 WorkIQ — added by add-workiq-tools skill` (.NET / Node.js) or `# A365 WorkIQ — added by add-workiq-tools skill` (Python). For **best-effort** branches use `… best-effort wiring (verify against SDK source before production)` instead.
-2. **Grep** for the framework's wiring symbol (`GetMcpToolsAsync` / `AddToolServersToAgentAsync` / `addToolServersToAgent` / `add_tool_servers_to_agent` / `McpToolRegistrationService`) before editing — skip the wiring step if already present.
+2. After the branch's install step, run the **§4.0 version gate** and use the reference section for the detected major (**3.x** or **2.x**).
+3. **Grep** for the framework's wiring symbol (`GetMcpToolsAsync` / `GetMcpToolSetAsync` / `AddToolServersToAgentAsync` / `addToolServersToAgent` / `add_tool_servers_to_agent` / `McpToolRegistrationService`) before editing. If it's absent, wire it. If it's present: on **2.x**, skip the wiring step; on **3.x**, also grep for the stack's 3.x lifecycle symbol (§4.0 table) — skip only if it's present too, otherwise **migrate** the existing wiring to the 3.x pattern.
+
+### §4.0 — Tooling SDK version gate (run in every branch, after its install step)
+
+Agent 365 SDK **3.x** adds a per-turn MCP lifecycle: tools are created for each turn and their connections are closed when the turn ends. 3.x is in preview (the stable release is 2.0.0) and the 2.x packages don't have these APIs, so generate the 3.x pattern **only** when the project resolves 3.x. Never upgrade the user's packages to a preview yourself.
+
+**Detect `toolingSdkMajor`** from the framework's extension package (fall back to the core tooling package when the extension isn't referenced). Prefer the installed version; use the declared version when nothing is installed yet:
+
+| Language | Installed version (preferred) | Declared version (fallback) |
+|----------|-------------------------------|------------------------------|
+| .NET | `dotnet list package` → resolved version of `Microsoft.Agents.A365.Tooling.Extensions.<Stack>` | `Version` on its `<PackageReference>` in `*.csproj`, or its `<PackageVersion>` in `Directory.Packages.props` |
+| Node.js | `version` in `node_modules/@microsoft/agents-a365-tooling-extensions-<stack>/package.json` (or `npm ls <package>`) | its range in `package.json` |
+| Python | `pip show microsoft-agents-a365-tooling-extensions-<stack>` → `Version:` | its specifier in `requirements.txt` / `pyproject.toml` |
+
+The major is the leading integer of the version or range: `3.0.0-preview.3`, `3.0.0.dev5`, `^3.0.0-preview.3`, `>=3.0.0.dev5` and `3.*` are all 3.
+
+- **`toolingSdkMajor` ≥ 3** → use the reference sections marked **3.x — per-turn lifecycle**.
+- **`toolingSdkMajor` ≤ 2, or unknown** → use the sections marked **2.x** (the existing pattern) and add the 2.x note below to the Phase 8 summary.
+
+The install commands in this skill resolve the stable channel, so a fresh install gets 2.x until 3.0.0 is GA.
+
+**3.x lifecycle symbols** (the stop hook requires them when the project resolves 3.x):
+
+| Stack | Wiring | 3.x lifecycle — required |
+|-------|--------|--------------------------|
+| .NET Agent Framework | `GetMcpToolSetAsync` in the per-turn handler | `await using` (or `DisposeAsync()` in `finally`) on the `McpToolSet`; no MCP tool cache across turns |
+| .NET Semantic Kernel | `AddToolServersToAgentAsync` on a per-turn `Kernel.Clone()` | `RemoveToolServersAsync(kernel)` in `finally` |
+| .NET Azure AI Foundry | — (no wiring generated) | none — the 3.x extension disposes its MCP clients itself |
+| Node.js LangChain / OpenAI | `addToolServersToAgent` on an agent built per turn | `closeToolServers(agent)` in `finally` after the turn's last invoke |
+| Node.js Claude | `addToolServersToAgent` on options built per turn | none — no connection stays open |
+| Python Agent Framework | `add_tool_servers_to_agent` on a per-turn service | `await tool_service.cleanup()` in `finally`; no `mcp_servers_initialized` flag |
+| Python OpenAI | `add_tool_servers_to_agent` on a per-turn service; use the returned agent | `await tool_service.cleanup_all_servers()` in `finally` |
+| Python Google ADK (Path A) | `add_tool_servers_to_agent` on a per-turn service and `base_agent.clone()` | `await tool_service.cleanup()` in `finally` |
+| Python Semantic Kernel | `add_tool_servers_to_agent` on a per-turn service and `base_kernel.clone()` | `await tool_service.cleanup_connections()` in `finally` |
+
+For every 3.x stack: one agent (or kernel / options) per turn, never shared by turns that run at the same time, and never stored on a long-lived object. In Python, also one `McpToolRegistrationService` per turn — its cleanup method closes everything the service created.
+
+**2.x note** — when `toolingSdkMajor` ≤ 2 (or unknown), add this to the Phase 8 summary, with only the bullet for the agent's language:
+
+> ⚠️ This agent uses Agent 365 tooling SDK {version} (2.x). In 2.x, the MCP connections that a turn opens stay open after the turn ends, and an agent or kernel that's reused across turns can keep earlier turns' MCP servers and request headers. Agent 365 SDK 3.x adds a per-turn MCP lifecycle that closes them when the turn ends. 3.x is in preview until 3.0.0 is GA; when you upgrade, re-run `/agent365:add-workiq-tools` to switch the wiring to the per-turn pattern.
+> - .NET: `dotnet add package <extension package> --prerelease` (3.x targets `net10.0` only)
+> - Node.js: `npm install @microsoft/agents-a365-tooling@next <extension package>@next` (keep every `@microsoft/agents-a365-*` package on the same major)
+> - Python: `pip install --pre --upgrade microsoft-agents-a365-tooling <extension package>`, then update the version specifier in `requirements.txt` / `pyproject.toml`
 
 ### ⚠️ Preserve-observability rule (applies to ALL §4.x branches that edit the message-handler file)
 
@@ -374,6 +417,8 @@ For every branch:
 
 4. If `instrument-observability` has NOT run yet in this project (no anchor symbols anywhere), wire WorkIQ normally — there is nothing to preserve. The composite `has_obs` signal in the parent skill (`make-ai-teammate` Phase 0A.3) is what tells you which case you're in; the cache reflects it.
 
+5. **3.x lifecycle code goes inside the observability scopes.** The `await using` declaration (.NET), the `try` / `finally` around the turn (Node.js / Python) and the per-turn `Kernel.Clone()` all belong inside the existing `BaggageBuilder` / `InvokeAgentScope` / `baggageScope.run(...)` wrapping, next to the agent run they cover. Add them with narrow anchors (the `getClient(...)` / `invoke(...)` / agent-run lines) rather than re-writing the handler body.
+
 This rule is enforced by `validate-add-workiq-tools.js` at session end: if `has_obs = true` was in the cache at session start, the validator re-checks for the observability anchors and **fails the session** if they were removed.
 
 ---
@@ -385,21 +430,27 @@ This rule is enforced by `validate-add-workiq-tools.js` at session end: if `has_
    dotnet add package Microsoft.Agents.A365.Tooling
    dotnet add package Microsoft.Agents.A365.Tooling.Extensions.AgentFramework
    ```
-2. **Read** `dotnet-workiq.md` — sections "Program.cs — Service Registration" and "Agent Class — GetMcpToolsAsync (Agent Framework)".
-3. **Edit** `Program.cs`: add the two-line `AddSingleton<IMcpToolRegistrationService, ...>` + `AddSingleton<IMcpToolServerConfigurationService, ...>` form (matches the verified `Agent365-Samples` AF sample). `builder.Services.AddMcpServices()` exists as a one-liner alternative but registers both as **Scoped** — the AF sample uses Singleton lifetimes to match `AgentApplication`'s singleton agent host and avoid captive-dependency issues. Skip if already present.
-4. **Edit** the `AgentApplication` subclass: add the `GetMcpToolsAsync` call inside **`OnMessageAsync`** (Agent Framework's per-turn handler) — **not** `OnMessageActivityAsync` (older docs in this repo had that wrong; the verified sample uses `OnMessageAsync`).
+2. Run the **§4.0 version gate** on `Microsoft.Agents.A365.Tooling.Extensions.AgentFramework`.
+3. **Read** `dotnet-workiq.md` — section "Program.cs — Service Registration", plus "Agent Class — Agent Framework (3.x — per-turn tool set)" on 3.x or "Agent Class — GetMcpToolsAsync (Agent Framework, 2.x)" on 2.x.
+4. **Edit** `Program.cs`: add the two-line `AddSingleton<IMcpToolRegistrationService, ...>` + `AddSingleton<IMcpToolServerConfigurationService, ...>` form (matches the verified `Agent365-Samples` AF sample). `builder.Services.AddMcpServices()` exists as a one-liner alternative but registers both as **Scoped** — the AF sample uses Singleton lifetimes to match `AgentApplication`'s singleton agent host and avoid captive-dependency issues. Skip if already present.
+5. **Edit** the `AgentApplication` subclass inside **`OnMessageAsync`** (Agent Framework's per-turn handler) — **not** `OnMessageActivityAsync` (older docs in this repo had that wrong; the verified sample uses `OnMessageAsync`):
+   - **3.x:** `await using var mcpTools = await _toolService.GetMcpToolSetAsync(...)` in the handler, so the tool set is disposed when the turn ends, and add `[.. mcpTools]` to that turn's agent tools. If tools are loaded in a helper that returns the agent (such as `GetClientAgent` / `GetClientAgentAsync`), move the `GetMcpToolSetAsync` call into the handler and pass the tool set to the helper. Remove any MCP tool cache that outlives the turn (for example `_agentToolCache`).
+   - **2.x:** add the `GetMcpToolsAsync` call.
 
 ### §4.2 .NET Semantic Kernel
 
-> **SK API differs from AF.** SK uses `AddToolServersToAgentAsync` (mutates `Kernel`, void return), called **during agent initialization** — not per-message. Do not copy the AF pattern.
+> **SK API differs from AF.** SK uses `AddToolServersToAgentAsync` (mutates `Kernel`, void return). Do not copy the AF pattern.
 
 1. Install:
    ```bash
    dotnet add package Microsoft.Agents.A365.Tooling
    dotnet add package Microsoft.Agents.A365.Tooling.Extensions.SemanticKernel
    ```
-2. **Read** `dotnet-workiq.md` — section "Agent Class — AddToolServersToAgentAsync (Semantic Kernel)".
-3. **Edit** the agent-initialization code: call `AddToolServersToAgentAsync(kernel, userAuthorization, authHandlerName, turnContext, bearerToken?)` after the `Kernel` is built and before the first run.
+2. Run the **§4.0 version gate** on `Microsoft.Agents.A365.Tooling.Extensions.SemanticKernel`.
+3. **Read** `dotnet-workiq.md` — section "Agent Class — AddToolServersToAgentAsync (Semantic Kernel, 3.x — per-turn kernel)" on 3.x or "… (Semantic Kernel, 2.x)" on 2.x.
+4. **Edit** the agent code:
+   - **3.x:** in the per-turn handler, `var kernel = _kernel.Clone();`, call `AddToolServersToAgentAsync(kernel, userAuthorization, authHandlerName, turnContext, bearerToken?)`, run the turn with that `kernel`, and call `await _toolService.RemoveToolServersAsync(kernel)` in `finally`. Never register on the shared base kernel. If an earlier run wired the call during agent initialization, move it into the handler.
+   - **2.x:** call `AddToolServersToAgentAsync(kernel, userAuthorization, authHandlerName, turnContext, bearerToken?)` during agent initialization, after the `Kernel` is built and before the first run.
 
 ### §4.3 .NET Azure AI Foundry (BEST-EFFORT — no published sample)
 
@@ -410,7 +461,7 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
    dotnet add package Microsoft.Agents.A365.Tooling.Extensions.AzureAIFoundry
    ```
 2. Direct the user to the SDK source: https://github.com/microsoft/Agent365-dotnet/tree/main/src/Tooling/Extensions/AzureAIFoundry
-3. Do **not** generate wiring code. Mark this branch complete with a best-effort note in the final summary.
+3. Do **not** generate wiring code. Mark this branch complete with a best-effort note in the final summary. On 3.x, add to the note that the extension disposes the MCP clients it creates once the tool definitions are built, so no per-turn cleanup call is needed (`dotnet-workiq.md` — "Agent Class — Azure AI Foundry").
 
 ### §4.4 Node.js LangChain
 
@@ -418,9 +469,11 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
    ```bash
    npm install @microsoft/agents-a365-tooling @microsoft/agents-a365-tooling-extensions-langchain
    ```
-2. **Read** `nodejs-workiq.md` — section "LangChain — Wiring (VERIFIED)".
-3. **Edit** `src/client.ts` (or wherever the `getClient` factory lives). Add module-level `toolService = new McpToolRegistrationService()` singleton and the per-turn call inside `getClient`. **Capture the return value** — LangChain rebuilds the agent because `createAgent`'s tools are immutable.
-4. After this branch finishes, **fall through to Phase 4.5** — its two gates decide whether the Word `@mention` offer fires or no-ops. Phase 4.5 is not optional; do not jump to Phase 5 from here.
+2. Run the **§4.0 version gate** on `@microsoft/agents-a365-tooling-extensions-langchain`.
+3. **Read** `nodejs-workiq.md` — section "LangChain — Wiring (3.x — per-turn lifecycle)" on 3.x or "LangChain — Wiring (2.x, VERIFIED)" on 2.x.
+4. **Edit** `src/client.ts` (or wherever the `getClient` factory lives). Add module-level `toolService = new McpToolRegistrationService()` singleton and the per-turn call inside `getClient`. **Capture the return value** — LangChain rebuilds the agent because `createAgent`'s tools are immutable.
+   - **3.x:** build the agent inside `getClient` for each turn, add `close(): Promise<void>` to the `Client` interface and implement it with `await toolService.closeToolServers(this.agent)` (the returned agent). Then **edit** `src/agent.ts`: every handler that calls `getClient(...)` wraps its use of the client in `try` / `finally { await client.close(); }`, closing after the turn's last invoke.
+5. After this branch finishes, **fall through to Phase 4.5** — its two gates decide whether the Word `@mention` offer fires or no-ops. Phase 4.5 is not optional; do not jump to Phase 5 from here.
 
 ### §4.5 Node.js OpenAI
 
@@ -428,8 +481,10 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
    ```bash
    npm install @microsoft/agents-a365-tooling @microsoft/agents-a365-tooling-extensions-openai
    ```
-2. **Read** `nodejs-workiq.md` — section "OpenAI Agents SDK — Wiring (VERIFIED)".
-3. **Edit** the `getClient` factory. OpenAI extension **mutates `agent.mcpServers` in place** — do not assign the return to a new variable (that's the LangChain pattern). Sample uses variable name `agent`, not `personalizedAgent`.
+2. Run the **§4.0 version gate** on `@microsoft/agents-a365-tooling-extensions-openai`.
+3. **Read** `nodejs-workiq.md` — section "OpenAI Agents SDK — Wiring (3.x — per-turn lifecycle)" on 3.x or "OpenAI Agents SDK — Wiring (2.x, VERIFIED)" on 2.x.
+4. **Edit** the `getClient` factory. OpenAI extension **mutates `agent.mcpServers` in place** — do not assign the return to a new variable (that's the LangChain pattern). Sample uses variable name `agent`, not `personalizedAgent`.
+   - **3.x:** build the agent inside `getClient` for each turn, add `close(): Promise<void>` to the `Client` interface and implement it with `await toolService.closeToolServers(this.agent)`. Then **edit** `src/agent.ts`: every handler that calls `getClient(...)` calls `await client.close()` in `finally` after the turn's last invoke.
 
 ### §4.6 Node.js Claude SDK
 
@@ -437,8 +492,9 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
    ```bash
    npm install @microsoft/agents-a365-tooling @microsoft/agents-a365-tooling-extensions-claude
    ```
-2. **Read** `nodejs-workiq.md` — section "Claude SDK — Wiring (VERIFIED)".
-3. **Edit** the `getClient` factory. First arg to `addToolServersToAgent` is the `Options` object from `@anthropic-ai/claude-agent-sdk`, **not** an Agent. Mutates `options.allowedTools` and `options.mcpServers`; return type is `Promise<void>`.
+2. Run the **§4.0 version gate** on `@microsoft/agents-a365-tooling-extensions-claude`.
+3. **Read** `nodejs-workiq.md` — section "Claude SDK — Wiring (VERIFIED)".
+4. **Edit** the `getClient` factory. First arg to `addToolServersToAgent` is the `Options` object from `@anthropic-ai/claude-agent-sdk`, **not** an Agent. Mutates `options.allowedTools` and `options.mcpServers`; return type is `Promise<void>`. On both 2.x and 3.x, build the options inside `getClient` for each turn (or copy a module-level base with `{ ...baseOptions }` before registering) and never share them between concurrent turns. The Claude extension has no `closeToolServers` — no connection stays open after the call.
 
 ### §4.7 Python Agent Framework
 
@@ -450,8 +506,11 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
    **Edit** `requirements.txt` or `[project.dependencies]` in `pyproject.toml` to add both package names — `pip install` alone does NOT update either file, and the validator requires their presence.
 
    > Package suffix is **`agentframework`** (single word, no internal dash). `…-agent-framework` is not a valid PyPI name and will fail `pip install`.
-2. **Read** `python-workiq.md` — section "Python Agent Framework — Wiring (VERIFIED)".
-3. **Edit** `agent.py` to add the `tool_service` singleton, `mcp_servers_initialized` flag, the `setup_mcp_servers` method, and the call from `process_user_message`. **AF kwarg is `turn_context=`**, not `context=`. **`initial_tools=[]` is required** (positional, no default).
+2. Run the **§4.0 version gate** on `microsoft-agents-a365-tooling-extensions-agentframework`.
+3. **Read** `python-workiq.md` — section "Python Agent Framework — Wiring (3.x — per-turn lifecycle)" on 3.x or "Python Agent Framework — Wiring (2.x, VERIFIED)" on 2.x.
+4. **Edit** `agent.py`. **AF kwarg is `turn_context=`**, not `context=`. **`initial_tools=[]` is required** (positional, no default).
+   - **3.x:** in every handler that runs the agent, create `tool_service = McpToolRegistrationService()` for the turn, get the per-turn agent from `setup_mcp_servers(tool_service, ...)` (which returns the agent instead of storing it on `self`), and `await tool_service.cleanup()` in `finally`. No `self.tool_service`, no `mcp_servers_initialized` flag.
+   - **2.x:** add the `tool_service` singleton, `mcp_servers_initialized` flag, the `setup_mcp_servers` method, and the call from `process_user_message`.
 
 ### §4.8 Python OpenAI
 
@@ -461,8 +520,11 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
      || pip install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-openai
    ```
    Edit `requirements.txt` / `pyproject.toml` to add both package names.
-2. **Read** `python-workiq.md` — section "Python OpenAI Agents SDK — Wiring (VERIFIED)".
-3. **Edit** `agent.py` with the sample's 3-priority ladder (USE_AGENTIC_AUTH → bearer-token → handler-only). Kwarg is `context=` (not `turn_context=`). No `agentic_app_id`, no `initial_tools` (OpenAI extension doesn't require it).
+2. Run the **§4.0 version gate** on `microsoft-agents-a365-tooling-extensions-openai`.
+3. **Read** `python-workiq.md` — section "Python OpenAI Agents SDK — Wiring (3.x — per-turn lifecycle)" on 3.x or "Python OpenAI Agents SDK — Wiring (2.x, VERIFIED)" on 2.x.
+4. **Edit** `agent.py` with the sample's 3-priority ladder (USE_AGENTIC_AUTH → bearer-token → handler-only). Kwarg is `context=` (not `turn_context=`). No `agentic_app_id`, no `initial_tools` (OpenAI extension doesn't require it).
+   - **3.x:** in every handler that runs the agent, create `tool_service = McpToolRegistrationService()` for the turn, pass the base agent (`self.agent`, never reassigned) to `setup_mcp_servers(tool_service, agent, ...)`, run the returned agent for that turn only, and `await tool_service.cleanup_all_servers()` in `finally`.
+   - **2.x:** `setup_mcp_servers` reassigns `self.agent` on a `self.tool_service` singleton.
 
 ### §4.9 Python Google ADK
 
@@ -472,11 +534,14 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
      || pip install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-googleadk
    ```
    Edit `requirements.txt` / `pyproject.toml`.
-2. **Read** `python-workiq.md` — section "Python Google ADK — Wiring (VERIFIED, with sample-vs-PyPI divergence)".
-3. **Decide between two paths** (the published ADK sample diverges from the PyPI extension's signature):
-   - **Path A — PyPI extension (default, smaller scope):** import `McpToolRegistrationService` from `microsoft_agents_a365.tooling.extensions.googleadk.services.mcp_tool_registration_service` and call `add_tool_servers_to_agent(agent=..., auth=..., auth_handler_name=..., context=turn_context, auth_token=...)`. **Do NOT pass `agentic_app_id`** — the PyPI extension's signature has no such kwarg and will `TypeError`. Wrap in `asyncio.wait_for(timeout=10.0)`.
-   - **Path B — DIY scaffold (matches sample exactly):** ask the user *"Do you want the sample's exact behavior (AGENTIC_APP_ID env-var override + ~165-line local file)? Or the simpler PyPI-extension path?"* — if they pick Path B, copy `mcp_tool_registration_service.py` from `Agent365-Samples/python/google-adk/sample-agent/` into the project and import locally.
-4. Pre-skip the call if neither bearer token nor auth handler is available (Playground scenario).
+2. Run the **§4.0 version gate** on `microsoft-agents-a365-tooling-extensions-googleadk`.
+3. **Read** `python-workiq.md` — section "Python Google ADK — Wiring (VERIFIED, with sample-vs-PyPI divergence)".
+4. **Decide between two paths** (the published ADK sample diverges from the PyPI extension's signature):
+   - **Path A — PyPI extension (default, smaller scope):** import `McpToolRegistrationService` from `microsoft_agents_a365.tooling.extensions.googleadk.services.mcp_tool_registration_service` and call `add_tool_servers_to_agent(agent=..., auth=..., auth_handler_name=..., context=turn_context, auth_token=...)`. **Do NOT pass `agentic_app_id`** — the PyPI extension's signature has no such kwarg and will `TypeError`. Wrap in `asyncio.wait_for(timeout=10.0)`. The call mutates the agent in place and returns `None`.
+     - **3.x:** use "Wiring (Path A, 3.x — per-turn lifecycle)": a new service per turn, `turn_agent = self.agent.clone()` **before** the call, run `turn_agent` for that turn only, and `await tool_service.cleanup()` in `finally`.
+     - **2.x:** use "Wiring (Path A, 2.x)".
+   - **Path B — DIY scaffold (matches sample exactly):** ask the user *"Do you want the sample's exact behavior (AGENTIC_APP_ID env-var override + ~165-line local file)? Or the simpler PyPI-extension path?"* — if they pick Path B, copy `mcp_tool_registration_service.py` from `Agent365-Samples/python/google-adk/sample-agent/` into the project and import locally. The §4.0 gate doesn't apply to Path B — the DIY file keeps the sample's own lifecycle.
+5. Pre-skip the call if neither bearer token nor auth handler is available (Playground scenario).
 
 ### §4.10 Python Semantic Kernel (BEST-EFFORT — no published sample)
 
@@ -488,8 +553,9 @@ Tell the user verbatim: *"No Microsoft sample exists for Python Semantic Kernel.
      || pip install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-semantickernel
    ```
    Edit `requirements.txt` / `pyproject.toml`.
-2. **Read** `python-workiq.md` — section "Python Semantic Kernel — Wiring (BEST-EFFORT — no published sample)".
-3. **Edit** the agent code with the best-effort call shown there. Mark every new line with `# A365 WorkIQ — best-effort wiring (verify against SDK source before production)`.
+2. Run the **§4.0 version gate** on `microsoft-agents-a365-tooling-extensions-semantickernel`.
+3. **Read** `python-workiq.md` — section "Python Semantic Kernel — Wiring (BEST-EFFORT — no published sample)".
+4. **Edit** the agent code with the best-effort call site for the detected major (3.x: per-turn service and `self.kernel.clone()`, `await tool_service.cleanup_connections()` in `finally`; 2.x: call on `self.kernel`). Mark every new line with `# A365 WorkIQ — best-effort wiring (verify against SDK source before production)`.
 
 ### §4.11 Python Azure AI Foundry (BEST-EFFORT — no published sample)
 
@@ -547,7 +613,7 @@ grep -i '"mcpServerName":\s*"mcp_WordServer"' ToolingManifest.json
    - Pre-check the `AgentApplication` `super(...)` call for `proactive: {}`. **Add it if missing** — required for proactive Teams DMs.
    - Add the per-user conversation index (`userKeyToConversationId: Map<string, string>` + `userKeysFor` helper).
    - Add the `trackConversationForProactive` private method. Call it from BOTH the message handler AND the `installationUpdate(add)` handler.
-   - Add the `case NotificationType.WpxComment` branch + `handleWpxCommentNotification` method.
+   - Add the `case NotificationType.WpxComment` branch + `handleWpxCommentNotification` method. On 3.x it calls `await client.close()` in `finally`, like every other `getClient(...)` caller; on 2.x drop that `finally`.
 3. **Edit** `src/client.ts` (optional but recommended): wire LangGraph `MemorySaver` checkpointer keyed on `conversation.id` so multi-turn @mention threads keep tool-call history.
 4. Mark all generated lines with: `// A365 WorkIQ — best-effort wiring (verify against SDK source before production)`
 5. Tell the user the gotchas verbatim:
@@ -721,7 +787,10 @@ If yes, invoke the `test-local` skill.
 **Agent type:** [.NET AgentFramework | Node.js | Python]
 **MCP servers added:** [list of server names from a365 develop list-configured]
 **ToolingManifest.json:** updated ✅
-**Agent code wired:** GetMcpToolsAsync ✅
+**Agent code wired:** [wiring symbol, e.g. GetMcpToolSetAsync / addToolServersToAgent / add_tool_servers_to_agent] ✅
+**Tooling SDK:** [version] — [3.x: per-turn MCP lifecycle wired ✅ (lifecycle symbol) | 2.x: see the 2.x note below]
+
+[2.x only: the §4.0 "2.x note", with the bullet for this agent's language]
 
 **Permissions status:**
 [Path A: Will be applied by a365 setup all]
@@ -809,6 +878,7 @@ Developer                                  Global Administrator
 | `add-mcp-servers` fails | Run `a365 develop list-available` again to verify exact server name spelling |
 | Tooling package install fails | Check NuGet/npm/pip registry access; verify runtime is installed |
 | Build fails after wiring | Do not revert; show error and offer to debug |
+| `GetMcpToolSetAsync` / `RemoveToolServersAsync` / `closeToolServers` not found at build time | The project resolves 2.x — the §4.0 gate picked the wrong section. Re-run the gate against the installed version and use the 2.x wiring |
 | 403 from WorkIQ at runtime | GA has not run `a365 setup permissions mcp` — share `ToolingManifest.json` with admin |
 | Token errors at runtime | Run `a365 develop get-token`; set env vars; enable `SKIP_TOOLING_ON_ERRORS=true` |
 
@@ -819,7 +889,8 @@ Developer                                  Global Administrator
 On subsequent runs:
 - `a365 develop list-configured` will show already-added servers — skip re-adding them
 - Skip tooling package install if already in `.csproj` / `package.json`
-- Skip `GetMcpToolsAsync` wiring if already present (detect by grep)
+- Re-run the §4.0 version gate every time — the project may have upgraded since the last run
+- Skip the wiring step if the wiring symbol is present (detect by grep) — **except** on 3.x when the stack's 3.x lifecycle symbol is missing: then migrate the existing 2.x wiring to the 3.x per-turn pattern
 - Always revalidate the build
 
 ---

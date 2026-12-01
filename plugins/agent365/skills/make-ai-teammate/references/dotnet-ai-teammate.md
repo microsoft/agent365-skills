@@ -408,7 +408,7 @@ namespace YourNamespace.Agent
                 var agentId = turnContext.Activity.GetAgenticInstanceId();
                 var handlerForMcp = AgenticAuthHandlerName ?? string.Empty;
                 tools = await _toolService.GetMcpToolsAsync(
-                    agentId, UserAuthorization, handlerForMcp, turnContext, tokenOverride: null);
+                    agentId, UserAuthorization, handlerForMcp, turnContext, authToken: null);
                 _agentToolCache[conversationId] = tools;
             }
 
@@ -422,6 +422,16 @@ namespace YourNamespace.Agent
     }
 }
 ```
+
+> **Agent 365 SDK 3.x (`net10.0`):** this scaffold targets the stable 2.x packages. `GetMcpToolsAsync`
+> never disposes the MCP clients it creates, and the per-conversation cache reuses the first caller's
+> tools (and token) for every later turn in that conversation. On 3.x of
+> `Microsoft.Agents.A365.Tooling.Extensions.AgentFramework`, remove `_agentToolCache`, load the tools
+> for each turn in `OnMessageAsync` with
+> `await using var mcpTools = await _toolService.GetMcpToolSetAsync(agentId, UserAuthorization, handlerForMcp, turnContext, authToken: null, cancellationToken);`
+> and pass `mcpTools` into `GetClientAgentAsync`, so the tool set is disposed when the turn ends.
+> `add-workiq-tools` makes this change when it detects 3.x (its § 4.1 and `dotnet-workiq.md`
+> § "Agent Framework (3.x — per-turn tool set)").
 
 ---
 

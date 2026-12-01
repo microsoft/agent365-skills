@@ -77,8 +77,11 @@ agent365-skills/
    insufficient.** `has_obs = true` requires entry-point call AND token resolver AND
    handler-side `BaggageBuilder` / `InvokeAgentScope`. `has_workiq = true` requires
    non-empty `ToolingManifest.json` AND the framework's MCP wiring symbol
-   (`addToolServersToAgent` / `GetMcpToolsAsync` / `AddToolServersToAgentAsync` /
-   `add_tool_servers_to_agent`) AND — when `mcp_WordServer` + Node.js LangChain — the
+   (`addToolServersToAgent` / `GetMcpToolsAsync` / `GetMcpToolSetAsync` /
+   `AddToolServersToAgentAsync` / `add_tool_servers_to_agent`) AND — on Agent 365 tooling
+   SDK 3.x — the per-turn MCP lifecycle symbol (`GetMcpToolSetAsync` /
+   `RemoveToolServersAsync` / `closeToolServers` / the Python cleanup method) AND — when
+   `mcp_WordServer` + Node.js LangChain — the
    Word `@mention` wiring (`WpxComment` + `proactive` + `userKeyToConversationId`).
    Anything less is `has_obs_partial` / `has_workiq_partial` (read-time only, not
    cached). `make-ai-teammate` Phase 9.5 / 9.6 must re-enter the sub-skill on partial,

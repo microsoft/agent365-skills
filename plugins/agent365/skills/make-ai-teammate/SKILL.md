@@ -376,12 +376,14 @@ Ask: "What language and framework are you using?" and set `language` and `agentS
   - `wiq_code`     = per-language MCP wiring symbol present in the agent code:
       - NodeJS LangChain: `addToolServersToAgent` in `src/**/*.ts`
       - NodeJS OpenAI / Claude SDK: `addToolServersToAgent` in `src/**/*.ts`
-      - .NET AF: `GetMcpToolsAsync` in `**/*.cs`
+      - .NET AF: `GetMcpToolSetAsync` or `GetMcpToolsAsync` in `**/*.cs`
       - .NET SK: `AddToolServersToAgentAsync` in `**/*.cs`
       - Python AF / OpenAI / Google ADK: `add_tool_servers_to_agent` in `**/*.py`
+  - `wiq_lifecycle` (gated — only relevant when the project resolves Agent 365 tooling SDK 3.x; see `add-workiq-tools` SKILL.md § 4.0):
+      the stack's 3.x per-turn lifecycle symbol is present — `GetMcpToolSetAsync` (.NET AF), `RemoveToolServersAsync` (.NET SK), `closeToolServers` (NodeJS OpenAI / LangChain), or the per-turn service's `cleanup()` / `cleanup_all_servers()` / `cleanup_connections()` (Python AF and Google ADK / OpenAI / SK). Not applicable on 2.x, for NodeJS Claude SDK, or for Azure AI Foundry.
   - `wiq_word_mention` (gated — only relevant when stack = Node.js LangChain AND manifest contains `mcp_WordServer`):
       `WpxComment` AND `proactive` AND `userKeyToConversationId` all present in `src/**/*.ts`
-  - `has_workiq_complete` = `wiq_manifest && wiq_code && (Word-mention gate satisfied OR not applicable)`
+  - `has_workiq_complete` = `wiq_manifest && wiq_code && (3.x lifecycle present OR not applicable) && (Word-mention gate satisfied OR not applicable)`
   - `has_workiq_partial`  = `wiq_manifest && !has_workiq_complete`
   - `has_workiq`          = `has_workiq_complete`
 - **`disk_blueprint_present`** — `a365.generated.config.json` exists on disk AND has a non-empty `agentBlueprintId`. Computed at read-time from disk, never from the cache. **This is a disk signal, not a truth claim** — the file can be stale (blueprint deleted in Entra, file copied from another project, agent-name mismatch). For advisory display only (matrix view, summary).
@@ -677,7 +679,7 @@ Check and add only what is missing:
 - `_sanitize_display_name()` before injecting into system prompt
 - `handle_agent_notification_activity()` handling `NotificationTypes.EMAIL_NOTIFICATION`
 
-> ⚠️ **Preserve prior-skill additions when re-writing agent.py.** If a prior run of `add-workiq-tools` ran, `agent.py` will already contain `tool_service`, `mcp_servers_initialized`, and a `setup_mcp_servers(...)` method called from `process_user_message`. The full-rewrite branch above MUST preserve these — otherwise re-running `make-ai-teammate` after WorkIQ silently clobbers the MCP wiring. **Pre-check**: grep `agent.py` for `tool_service`, `add_tool_servers_to_agent`, or `McpToolRegistrationService` BEFORE overwriting. If present, switch to the additive branch (check-and-add) and explicitly keep those lines. Same rule applies to `instrument-observability` additions (`BaggageBuilder` import, `with builder.build():` block) — preserve, don't overwrite.
+> ⚠️ **Preserve prior-skill additions when re-writing agent.py.** If a prior run of `add-workiq-tools` ran, `agent.py` will already contain a `setup_mcp_servers(...)` method called from `process_user_message`, plus either `self.tool_service` and `mcp_servers_initialized` (tooling SDK 2.x) or a per-turn `tool_service = McpToolRegistrationService()` with a cleanup call in `finally` (3.x). The full-rewrite branch above MUST preserve these — otherwise re-running `make-ai-teammate` after WorkIQ silently clobbers the MCP wiring. **Pre-check**: grep `agent.py` for `tool_service`, `add_tool_servers_to_agent`, or `McpToolRegistrationService` BEFORE overwriting. If present, switch to the additive branch (check-and-add) and explicitly keep those lines. Same rule applies to `instrument-observability` additions (`BaggageBuilder` import, `with builder.build():` block) — preserve, don't overwrite.
 
 **Mark task complete.**
 
@@ -856,7 +858,7 @@ Do NOT revert changes on build failure — fix forward.
 **Three-way gate** — branch on the composite WorkIQ signal computed in Phase 0A.3:
 
 - **If `has_workiq_complete = true`** (rows 3, 4, 7, 8 *with* manifest + agent-code wiring + Word `@mention` wiring if applicable): tell the user verbatim *"WorkIQ tools already wired end-to-end (manifest, agent code, and — where applicable — Word `@mention` handler). Skipping. Run `/agent365:add-workiq-tools` to add more or reconfigure."* and mark the task complete. Do NOT invoke the sub-skill.
-- **If `has_workiq_partial = true`** (manifest non-empty but the agent code or the Word-mention wiring is missing): **do not skip — recover.** Tell the user verbatim *"Found a populated `ToolingManifest.json` but the agent-code wiring is incomplete (`addToolServersToAgent` / `GetMcpToolsAsync` / `add_tool_servers_to_agent` missing, or — for Node.js LangChain with `mcp_WordServer` — the Word `@mention` handler was never added). Re-entering `/agent365:add-workiq-tools` to finish the wiring; nothing already in the manifest will be touched."* Then proceed to the steps below as if the user picked **Yes**. The sub-skill is idempotent — Phase 3 will detect existing manifest entries and only Phase 4 / 4.5 code wiring will be patched in.
+- **If `has_workiq_partial = true`** (manifest non-empty but the agent code, the 3.x per-turn MCP lifecycle, or the Word-mention wiring is missing): **do not skip — recover.** Tell the user verbatim *"Found a populated `ToolingManifest.json` but the agent-code wiring is incomplete (`addToolServersToAgent` / `GetMcpToolsAsync` / `add_tool_servers_to_agent` missing, the per-turn MCP lifecycle missing on Agent 365 SDK 3.x, or — for Node.js LangChain with `mcp_WordServer` — the Word `@mention` handler was never added). Re-entering `/agent365:add-workiq-tools` to finish the wiring; nothing already in the manifest will be touched."* Then proceed to the steps below as if the user picked **Yes**. The sub-skill is idempotent — Phase 3 will detect existing manifest entries and only Phase 4 / 4.5 code wiring will be patched in.
 - **If `has_workiq_complete = false && has_workiq_partial = false`** (rows 1, 2, 5, 6 — no manifest yet): ask the user:
 
   > "Would you like to add WorkIQ MCP tools now? WorkIQ lets your AI Teammate use Calendar, Mail, and other M365 tools via MCP servers."

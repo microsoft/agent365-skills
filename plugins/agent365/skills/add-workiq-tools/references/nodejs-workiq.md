@@ -12,6 +12,30 @@ Official samples:
 
 ---
 
+## SDK version gate (2.x vs 3.x)
+
+The per-turn MCP lifecycle API (`closeToolServers`) ships in Agent 365 SDK **3.x** (preview on the
+npm `next` tag; the `latest` tag is 2.x). Pick the wiring section that matches the installed version
+of the extension package (see `SKILL.md` § 4.0 — read `node_modules/<package>/package.json`, or the
+range in `package.json`):
+
+| Stack | 3.x — per-turn lifecycle | 2.x — current pattern |
+|-------|--------------------------|-----------------------|
+| LangChain | Build the agent per turn, use the returned agent for that turn only, `closeToolServers(agent)` in `finally` | Build per turn; the MCP client behind the returned agent can't be closed |
+| OpenAI | Build the agent per turn, `closeToolServers(agent)` in `finally` | Build per turn; a reused agent accumulates servers |
+| Claude | Build the options per turn; no close call (the extension closes the connection it uses to list tools) | Build per turn; a reused options object accumulates servers |
+
+In 3.x, each `addToolServersToAgent` call first removes what an earlier call added to the same agent
+or options, so a reused agent no longer keeps an earlier turn's request headers. Turns that run at
+the same time still must not share an agent or options object.
+
+Sources (3.x, `main`):
+- OpenAI: https://github.com/microsoft/Agent365-nodejs/blob/main/packages/agents-a365-tooling-extensions-openai/docs/design.md
+- LangChain: https://github.com/microsoft/Agent365-nodejs/blob/main/packages/agents-a365-tooling-extensions-langchain/docs/design.md
+- Claude: https://github.com/microsoft/Agent365-nodejs/blob/main/packages/agents-a365-tooling-extensions-claude/docs/design.md
+
+---
+
 ## A365 CLI Commands (the source of truth for ToolingManifest.json)
 
 ```bash
@@ -59,9 +83,12 @@ Run `a365 develop list-available` for the live catalog — these are capability 
 | Package | Purpose | Install |
 |---------|---------|---------|
 | `@microsoft/agents-a365-tooling` | Core MCP tooling runtime | `npm install @microsoft/agents-a365-tooling` |
-| `@microsoft/agents-a365-tooling-extensions-langchain` | LangChain adapter — `addToolServersToAgent` returns a **new** `ReactAgent`; caller MUST capture | `npm install @microsoft/agents-a365-tooling-extensions-langchain` |
-| `@microsoft/agents-a365-tooling-extensions-openai` | OpenAI Agents SDK adapter — `addToolServersToAgent` **mutates `agent.mcpServers` in place**; return ignored | `npm install @microsoft/agents-a365-tooling-extensions-openai` |
-| `@microsoft/agents-a365-tooling-extensions-claude` | Claude SDK adapter — `addToolServersToAgent` first param is `Options` from `@anthropic-ai/claude-agent-sdk`; **mutates `agentOptions.allowedTools` and `.mcpServers`**, returns `Promise<void>` | `npm install @microsoft/agents-a365-tooling-extensions-claude` |
+| `@microsoft/agents-a365-tooling-extensions-langchain` | LangChain adapter — `addToolServersToAgent` returns a **new** `ReactAgent`; caller MUST capture. 3.x adds `closeToolServers(agent)` | `npm install @microsoft/agents-a365-tooling-extensions-langchain` |
+| `@microsoft/agents-a365-tooling-extensions-openai` | OpenAI Agents SDK adapter — `addToolServersToAgent` **mutates `agent.mcpServers` in place**; return ignored. 3.x adds `closeToolServers(agent)` | `npm install @microsoft/agents-a365-tooling-extensions-openai` |
+| `@microsoft/agents-a365-tooling-extensions-claude` | Claude SDK adapter — `addToolServersToAgent` first param is `Options` from `@anthropic-ai/claude-agent-sdk`; **mutates `agentOptions.allowedTools` and `.mcpServers`**, returns `Promise<void>`. No `closeToolServers` | `npm install @microsoft/agents-a365-tooling-extensions-claude` |
+
+`npm install <package>` resolves the `latest` dist-tag (2.x until 3.0.0 is GA). 3.x previews are on
+`next`: `npm install <package>@next`. Keep every `@microsoft/agents-a365-*` package on the same major.
 
 > **Return-value semantics differ per framework.**
 > - **LangChain** returns a NEW agent (tools are immutable on `createAgent`). Caller **must** reassign: `agentWithTools = await toolService.addToolServersToAgent(...)`. Ignoring the return = no tools attached.
@@ -79,7 +106,106 @@ npm install @microsoft/agents-a365-tooling @microsoft/agents-a365-tooling-extens
 
 ---
 
-## LangChain — Wiring (VERIFIED)
+## LangChain — Wiring (3.x — per-turn lifecycle)
+
+Use this section when the project resolves **3.x** of `@microsoft/agents-a365-tooling-extensions-langchain`.
+
+Verified signatures (3.x):
+```typescript
+async addToolServersToAgent(
+  agent: ReactAgent,
+  authorization: Authorization,
+  authHandlerName: string,
+  turnContext: TurnContext,
+  authToken: string,
+): Promise<ReactAgent>                       // NEW agent with the MCP tools
+
+async closeToolServers(agent: ReactAgent): Promise<void>   // agent returned above
+```
+
+Build the agent for each turn, use the returned agent for that turn only, and call
+`closeToolServers` with the returned agent in `finally` when the turn ends. It ends each MCP server
+session and closes the client behind the agent. Calling it with an agent that
+`addToolServersToAgent` didn't return (including a `withConfig()` copy) does nothing, so always pass
+the returned agent.
+
+**`src/client.ts`:**
+```typescript
+import { McpToolRegistrationService } from '@microsoft/agents-a365-tooling-extensions-langchain';
+import { Authorization, TurnContext } from '@microsoft/agents-hosting';
+
+// Module-level singleton — safe in 3.x: closeToolServers is scoped to the agent passed in.
+const toolService = new McpToolRegistrationService();
+
+export interface Client {
+  invoke(prompt: string): Promise<string>;   // keep your existing invoke method(s)
+  // A365 WorkIQ — added by add-workiq-tools skill
+  close(): Promise<void>;
+}
+
+export async function getClient(
+  authorization: Authorization,
+  authHandlerName: string,
+  turnContext: TurnContext,
+): Promise<Client> {
+  // Build the agent for this turn only — never reuse an agent across turns.
+  const personalizedAgent = createAgent({ model, name: agentName, systemPrompt: `...${displayName}...` });
+
+  // A365 WorkIQ — added by add-workiq-tools skill
+  // Capture the return — the extension returns a NEW agent with this turn's MCP tools.
+  let agentWithMcpTools: ReactAgent | undefined;
+  try {
+    agentWithMcpTools = await toolService.addToolServersToAgent(
+      personalizedAgent,
+      authorization,
+      authHandlerName,
+      turnContext,
+      process.env.BEARER_TOKEN || '',  // dev only — empty in production
+    );
+  } catch (error) {
+    // A failed call closes the servers that did connect; continue without MCP tools.
+    console.error('Error adding MCP tool servers:', error);
+  }
+
+  return new LangChainClient(agentWithMcpTools ?? personalizedAgent, turnContext);
+}
+
+class LangChainClient implements Client {
+  constructor(private agent: ReactAgent, private turnContext: TurnContext) {}
+
+  // ...existing invoke method(s)...
+
+  // A365 WorkIQ — added by add-workiq-tools skill
+  // Ends this turn's MCP sessions and closes the client. No-op for an agent without MCP tools.
+  async close(): Promise<void> {
+    await toolService.closeToolServers(this.agent);
+  }
+}
+```
+
+**`src/agent.ts`** — every handler that calls `getClient(...)` (message handler, notification
+handlers, the Word `@mention` handler) closes the client when it's done with it:
+```typescript
+const client: Client = await getClient(this.authorization, MyAgent.authHandlerName, turnContext, displayName);
+// A365 WorkIQ — added by add-workiq-tools skill
+try {
+  const response = await client.invoke(userMessage);
+  await turnContext.sendActivity(response);
+} finally {
+  // A365 WorkIQ — added by add-workiq-tools skill
+  await client.close();   // closes this turn's MCP connections
+}
+```
+
+Call `close()` after the **last** `invoke` of the turn — the email handler, for example, invokes the
+client twice. Keep the `try`/`finally` inside any existing observability wrapping
+(`baggageScope.run(...)`); anchor the edit on the `getClient(...)` and `invoke(...)` lines only.
+
+---
+
+## LangChain — Wiring (2.x, VERIFIED)
+
+Use this section when the project resolves **2.x** of the extension (the current stable release).
 
 Sample: https://github.com/microsoft/Agent365-Samples/blob/main/nodejs/langchain/sample-agent/src/client.ts
 
@@ -119,6 +245,8 @@ export async function getClient(
   return new LangChainClient(agentWithMcpTools || personalizedAgent, turnContext);
 }
 ```
+
+> **2.x connection lifetime:** 2.x has no `closeToolServers`, so the MCP client behind each returned agent stays open after the turn, and passing an earlier turn's agent back in copies its MCP tools (with that turn's request headers) into the new agent. Upgrade to 3.x and use the section above.
 
 ---
 
@@ -197,7 +325,13 @@ private async handleWpxCommentNotification(context, state, activity) {
     `3. Use the Word REPLY tool (name contains "reply") — NOT AddComment.\n` +
     `4. Reply concisely. Finish with: "Replied to commentId=<id> with: <text>".`;
 
-  const response = await client.invokeInferenceScope(prompt);
+  let response: string;
+  try {
+    response = await client.invokeInferenceScope(prompt);
+  } finally {
+    // 3.x only: closes this turn's MCP connections. Omit on 2.x (Client has no close()).
+    await client.close();
+  }
 
   // Proactively notify the user in Teams (needs prior tracked conversation).
   const convId = userKeysFor(context.activity.from)
@@ -226,7 +360,95 @@ Wire a LangGraph `MemorySaver` into `createAgent({ checkpointer })` and invoke w
 
 ---
 
-## OpenAI Agents SDK — Wiring (VERIFIED)
+## OpenAI Agents SDK — Wiring (3.x — per-turn lifecycle)
+
+Use this section when the project resolves **3.x** of `@microsoft/agents-a365-tooling-extensions-openai`.
+
+Verified signatures (3.x):
+```typescript
+async addToolServersToAgent(
+  agent: Agent,
+  authorization: Authorization,
+  authHandlerName: string,
+  turnContext: TurnContext,
+  authToken: string,
+): Promise<Agent>                                       // the same agent, mutated
+
+async closeToolServers(agent: Agent): Promise<void>     // agent passed above
+```
+
+`addToolServersToAgent` adds this turn's `MCPServerStreamableHttp` servers to `agent.mcpServers`
+without connecting them — the client connects them before `run(...)`, as before. Build the agent for
+each turn and call `closeToolServers(agent)` in `finally` when the turn ends: it removes the servers
+`addToolServersToAgent` added and closes the ones it created for this agent, which ends their
+sessions, whether or not they were connected. Servers you add yourself are kept and left open.
+
+**`src/client.ts`:**
+```typescript
+import { McpToolRegistrationService } from '@microsoft/agents-a365-tooling-extensions-openai';
+import { Agent } from '@openai/agents';
+import { Authorization, TurnContext } from '@microsoft/agents-hosting';
+
+// Module-level singleton — safe in 3.x: closeToolServers is scoped to the agent passed in.
+const toolService = new McpToolRegistrationService();
+
+export interface Client {
+  invokeAgentWithScope(prompt: string): Promise<string>;   // keep your existing invoke method(s)
+  // A365 WorkIQ — added by add-workiq-tools skill
+  close(): Promise<void>;
+}
+
+export async function getClient(
+  authorization: Authorization,
+  authHandlerName: string,
+  turnContext: TurnContext,
+): Promise<Client> {
+  // Build the agent for this turn only — never reuse an agent across turns.
+  const agent = new Agent({
+    name: 'OpenAI Agent',
+    model: modelName,
+    instructions: `...${displayName}...`,
+  });
+
+  // A365 WorkIQ — added by add-workiq-tools skill
+  // Mutates agent.mcpServers in place — return value ignored.
+  try {
+    await toolService.addToolServersToAgent(
+      agent,
+      authorization,
+      authHandlerName,
+      turnContext,
+      process.env.BEARER_TOKEN || '',
+    );
+  } catch (error) {
+    console.warn('Failed to register MCP tool servers:', error);
+  }
+
+  return new OpenAIClient(agent, turnContext);
+}
+
+class OpenAIClient implements Client {
+  constructor(public agent: Agent, private readonly turnContext: TurnContext) {}
+
+  // ...existing invoke method(s): connect agent.mcpServers, run(this.agent, prompt)...
+
+  // A365 WorkIQ — added by add-workiq-tools skill
+  // Removes this turn's MCP servers from the agent and closes them (ends their sessions).
+  async close(): Promise<void> {
+    await toolService.closeToolServers(this.agent);
+  }
+}
+```
+
+**`src/agent.ts`** — every handler that calls `getClient(...)` closes the client in `finally` after
+the turn's last invoke, exactly as in the LangChain 3.x section above. Keep the `try`/`finally`
+inside any existing observability wrapping.
+
+---
+
+## OpenAI Agents SDK — Wiring (2.x, VERIFIED)
+
+Use this section when the project resolves **2.x** of the extension (the current stable release).
 
 Sample: https://github.com/microsoft/Agent365-Samples/blob/main/nodejs/openai/sample-agent/src/client.ts
 
@@ -269,6 +491,8 @@ export async function getClient(
 }
 ```
 
+> **2.x connection lifetime:** 2.x has no `closeToolServers`. A reused agent keeps every earlier call's servers (with those calls' request headers), and servers the client didn't close stay open. Upgrade to 3.x and use the section above.
+
 ---
 
 ## Claude SDK — Wiring (VERIFIED)
@@ -276,6 +500,18 @@ export async function getClient(
 Sample: https://github.com/microsoft/Agent365-Samples/blob/main/nodejs/claude/sample-agent/src/client.ts
 
 Claude extension's first parameter is `Options` from `@anthropic-ai/claude-agent-sdk`, **not** an Agent. The call mutates `agentOptions.allowedTools` and `agentOptions.mcpServers` in place and returns `Promise<void>`. The Options object is then passed to the Claude SDK client per turn.
+
+**3.x — options per turn.** The Claude extension has no `closeToolServers`: `addToolServersToAgent`
+lists each server's tools, then ends the MCP session and closes the connection before it returns,
+and the Claude Agent SDK connects to the servers itself during the query. In 3.x each call first
+removes the servers and `allowedTools` entries an earlier call added to the same options. Use the
+same wiring for 2.x and 3.x, with these rules:
+- Build the options for each turn inside `getClient` (as below), or copy a module-level base with
+  `{ ...baseOptions }` before registering. Use them for that turn only.
+- Don't share one options object between turns that run at the same time.
+- Don't build a turn's options by deep-copying options that were already registered on
+  (`structuredClone()`, a JSON round trip): the copies look like entries you added yourself and are
+  kept by later calls. Copy the options from before registration instead.
 
 Verified signature:
 ```typescript
@@ -333,6 +569,7 @@ export async function getClient(
 - In production, tool server URLs come from the provisioned blueprint config via the MCP gateway.
 - `BEARER_TOKEN` is only used in dev. In production the `authorization` context performs per-audience OBO exchange automatically (`AgenticAuthenticationService.GetAgenticUserToken`).
 - Always wrap the call in try/catch — never let a tool-discovery failure block the turn.
+- Build the agent (or Claude options) for each turn and never share it between turns that run at the same time — each MCP server carries the request headers of the call that created it. In 3.x, close OpenAI / LangChain servers with `closeToolServers(agent)` in `finally` when the turn ends. Garbage collection closes them eventually as a fallback, but don't rely on it.
 
 ---
 
@@ -420,4 +657,6 @@ All WorkIQ servers use **delegated** scopes — they require an OBO token (signe
 | 403 at runtime | GA needs to run `a365 setup permissions mcp` with the updated `ToolingManifest.json` |
 | `Cannot find module '@microsoft/agents-a365-tooling-extensions-langchain'` | Run `npm install @microsoft/agents-a365-tooling-extensions-langchain` |
 | `Cannot find module '@microsoft/agents-a365-tooling'` | Run `npm install @microsoft/agents-a365-tooling` |
-| `Failed to read MCP servers from endpoint: UNKNOWN rawServers.map is not a function` | GA `@microsoft/agents-a365-tooling@~1.0.0` doesn't unwrap the WorkIQ gateway envelope `{ mcpServers: [...] }`. Upgrade with `npm install @microsoft/agents-a365-tooling@~1.1.0-preview.7 @microsoft/agents-a365-runtime@~1.1.0-preview.7 @microsoft/agents-a365-tooling-extensions-langchain@~1.1.0-preview.7` (fix in [PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2), 2026-05-21). Verify with `npm ls @microsoft/agents-a365-tooling` — resolved version must be ≥ `1.1.0-preview.7`. Temporary workaround: `NODE_ENV=Development` + populated `ToolingManifest.json` + per-server `BEARER_TOKEN_*` (not viable for production traffic). |
+| `Property 'closeToolServers' does not exist on type 'McpToolRegistrationService'` | The project resolves 2.x of the extension. Use the 2.x section, or upgrade every `@microsoft/agents-a365-*` package to 3.x (`npm install <package>@next`) |
+| MCP sessions / connections pile up on the MCP server over time | 2.x: expected — upgrade to 3.x. 3.x: a handler that calls `getClient(...)` doesn't call `client.close()` in `finally` |
+| `Failed to read MCP servers from endpoint: UNKNOWN rawServers.map is not a function` | `@microsoft/agents-a365-tooling@~1.0.0` doesn't unwrap the WorkIQ gateway envelope `{ mcpServers: [...] }` (fixed in [PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2)). Upgrade every `@microsoft/agents-a365-*` package to the current stable release (2.x): `npm install @microsoft/agents-a365-tooling@latest @microsoft/agents-a365-runtime@latest <extension package>@latest`. Verify with `npm ls @microsoft/agents-a365-tooling`. |

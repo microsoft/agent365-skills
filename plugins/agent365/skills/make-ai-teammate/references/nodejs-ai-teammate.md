@@ -10,41 +10,41 @@ nodejs samples.
 
 ### A365 SDK packages (all frameworks)
 
-All `@microsoft/agents-a365-*` packages went **GA at 1.0.0** on 2026-05-01, with the **`1.1.0-preview.7`** preview line published 2026-05-21. **Pin the install line to `~1.1.0-preview.7`** — GA `~1.0.0` has a runtime bug in the WorkIQ tooling gateway path (`rawServers.map is not a function`) fixed in preview.7 ([PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2)). The packages' `latest` npm dist-tag already points at `1.1.0-preview.7`, so unpinned `npm install` resolves correctly, but explicit pins protect against future dist-tag changes. Preview also carries a minor `TurnContextLike` type drift — see "Preview package workarounds" below for the one-line cast.
+The current stable release of the `@microsoft/agents-a365-*` packages is **2.0.0** (the npm `latest` dist-tag); 3.x is in preview on the `next` tag. **Pin the install line to `^2.0.0`** — GA `~1.0.0` has a runtime bug in the WorkIQ tooling gateway path (`rawServers.map is not a function`), fixed in `1.1.0-preview.7` ([PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2)) and included in 2.0.0. Explicit pins protect against future dist-tag changes. Keep the `TurnContextLike` cast described in "Preview package workarounds" below.
 
 ```bash
 npm install \
   @microsoft/agents-hosting@^1.5.3 \
   @microsoft/agents-activity \
-  @microsoft/agents-a365-runtime@~1.1.0-preview.7 \
-  @microsoft/agents-a365-notifications@~1.1.0-preview.7 \
-  @microsoft/agents-a365-tooling@~1.1.0-preview.7 \
+  @microsoft/agents-a365-runtime@^2.0.0 \
+  @microsoft/agents-a365-notifications@^2.0.0 \
+  @microsoft/agents-a365-tooling@^2.0.0 \
   dotenv \
   express
 ```
 
-> **Why `~1.1.0-preview.7` and not `~1.0.0` GA?** GA `1.0.x` has a runtime bug — `rawServers.map is not a function` — when the WorkIQ tooling gateway returns the envelope shape `{ mcpServers: [...] }` instead of a top-level array. Fixed in `@microsoft/agents-a365-tooling@1.1.0-preview.7` ([PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2), 2026-05-21). All A365 packages move together — pinning the core to preview without the runtime and notifications pins causes resolver drift.
+> **Why `^2.0.0` and not `~1.0.0` GA?** GA `1.0.x` has a runtime bug — `rawServers.map is not a function` — when the WorkIQ tooling gateway returns the envelope shape `{ mcpServers: [...] }` instead of a top-level array. Fixed in `@microsoft/agents-a365-tooling@1.1.0-preview.7` ([PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2), 2026-05-21) and shipped in 2.0.0. All A365 packages move together — keep runtime, notifications, tooling and the extension on the same major to avoid resolver drift. 2.0.0's breaking changes are confined to the retired `@microsoft/agents-a365-observability*` packages, which this scaffold doesn't use.
 
 ### MCP tooling adapter (install one for your framework)
 
 For parity with the .NET pattern (`IMcpToolRegistrationService` DI hook in `Program.cs`), Node.js uses a module-level `McpToolRegistrationService` singleton from the framework-specific extension package. Install the one matching your LLM stack:
 
 ```bash
-# LangChain — pin A365 extensions to ~1.1.0-preview.7 (matches core/runtime above; fixes
-# the rawServers.map gateway-envelope bug). @langchain/core+langgraph stay on v1 so npm
+# LangChain — pin A365 extensions to ^2.0.0 (matches core/runtime above; includes the
+# rawServers.map gateway-envelope fix). @langchain/core+langgraph stay on v1 so npm
 # resolves peer deps cleanly even when the project's lockfile has @langchain/core@0.3.x
 # (mcp-adapters@1.x peer-requires ^1.0.0).
 npm install \
-  @microsoft/agents-a365-tooling-extensions-langchain@~1.1.0-preview.7 \
+  @microsoft/agents-a365-tooling-extensions-langchain@^2.0.0 \
   @langchain/mcp-adapters@^1.0.0 \
   @langchain/core@^1.0.0 \
   @langchain/langgraph@^1.0.0
 
 # OpenAI Agents SDK
-npm install @microsoft/agents-a365-tooling-extensions-openai@~1.1.0-preview.7
+npm install @microsoft/agents-a365-tooling-extensions-openai@^2.0.0
 
 # Claude SDK
-npm install @microsoft/agents-a365-tooling-extensions-claude@~1.1.0-preview.7
+npm install @microsoft/agents-a365-tooling-extensions-claude@^2.0.0
 ```
 
 Dev dependencies (all frameworks):
@@ -81,18 +81,18 @@ npm install @google/generative-ai
 
 ## Tested-against version matrix
 
-Patterns in this reference are validated against these versions. Newer versions may work but are not tested; on type-compat errors in `bindTools`, `ToolMessage`, or `TurnContextLike`, see "Preview package workarounds" below.
+Patterns in this reference were validated against these versions. The A365 pins have since moved to the 2.x stable line (no breaking changes to runtime, notifications or tooling since `1.1.0-preview.7`). Newer versions may work but are not tested; on type-compat errors in `bindTools`, `ToolMessage`, or `TurnContextLike`, see "Preview package workarounds" below.
 
 | Package | Tested version | Pin |
 |---------|----------------|-----|
 | `@microsoft/agents-hosting` | 1.5.x | `^1.5.3` |
 | `@microsoft/agents-activity` | 1.5.x | unpinned (`latest` is stable) |
-| `@microsoft/agents-a365-runtime` | 1.1.0-preview.7 | `~1.1.0-preview.7` |
-| `@microsoft/agents-a365-notifications` | 1.1.0-preview.7 | `~1.1.0-preview.7` |
-| `@microsoft/agents-a365-tooling` | 1.1.0-preview.7 | `~1.1.0-preview.7` |
-| `@microsoft/agents-a365-tooling-extensions-langchain` | 1.1.0-preview.7 | `~1.1.0-preview.7` |
-| `@microsoft/agents-a365-tooling-extensions-openai` | 1.1.0-preview.7 | `~1.1.0-preview.7` |
-| `@microsoft/agents-a365-tooling-extensions-claude` | 1.1.0-preview.7 | `~1.1.0-preview.7` |
+| `@microsoft/agents-a365-runtime` | 1.1.0-preview.7 | `^2.0.0` |
+| `@microsoft/agents-a365-notifications` | 1.1.0-preview.7 | `^2.0.0` |
+| `@microsoft/agents-a365-tooling` | 1.1.0-preview.7 | `^2.0.0` |
+| `@microsoft/agents-a365-tooling-extensions-langchain` | 1.1.0-preview.7 | `^2.0.0` |
+| `@microsoft/agents-a365-tooling-extensions-openai` | 1.1.0-preview.7 | `^2.0.0` |
+| `@microsoft/agents-a365-tooling-extensions-claude` | 1.1.0-preview.7 | `^2.0.0` |
 | `@langchain/core` | 1.1.x | `^1.0.0` |
 | `@langchain/mcp-adapters` | 1.1.x | `^1.0.0` |
 | `@langchain/langgraph` | 1.2.x | `^1.0.0` |
@@ -242,7 +242,7 @@ import { McpToolRegistrationService } from '@microsoft/agents-a365-tooling-exten
 export const mcpToolService = new McpToolRegistrationService();
 ```
 
-The per-turn usage lives in `src/client.ts` (`mcpToolService.addToolServersToAgent(...)`). The `add-workiq-tools` skill writes server entries to `ToolingManifest.json`; this singleton reads them and resolves tools at runtime.
+The per-turn usage lives in `src/client.ts` (`mcpToolService.addToolServersToAgent(...)`). The `add-workiq-tools` skill writes server entries to `ToolingManifest.json`; this singleton reads them and resolves tools at runtime. On Agent 365 SDK 3.x, `add-workiq-tools` also builds the agent per turn and closes its MCP connections with `mcpToolService.closeToolServers(agent)` (OpenAI / LangChain) when the turn ends — a shared singleton is fine because `closeToolServers` is scoped to the agent passed in.
 
 ---
 
@@ -874,7 +874,7 @@ const baggage = new BaggageBuilder()
   .Build();
 ```
 
-**Fix:** keep the `as TurnContextLike` cast shown above. Do **NOT** downgrade `@microsoft/agents-a365-tooling` / `-runtime` / `-extensions-*` to `~1.0.0` GA — those versions have a known runtime bug (`Failed to read MCP servers from endpoint: UNKNOWN rawServers.map is not a function`) when the WorkIQ gateway returns the envelope response shape. The fix landed in `1.1.0-preview.7` ([PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2)) — staying on preview is the correct trade-off.
+**Fix:** keep the `as TurnContextLike` cast shown above. Do **NOT** downgrade `@microsoft/agents-a365-tooling` / `-runtime` / `-extensions-*` to `~1.0.0` GA — those versions have a known runtime bug (`Failed to read MCP servers from endpoint: UNKNOWN rawServers.map is not a function`) when the WorkIQ gateway returns the envelope response shape. The fix landed in `1.1.0-preview.7` ([PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2)) and ships in 2.0.0 — use `^2.0.0`.
 
 ---
 
