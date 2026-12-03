@@ -225,6 +225,14 @@ to show the MCP server catalog, adds selected servers via `a365 develop add-mcp-
 (which updates `ToolingManifest.json`), wires `McpToolRegistrationService` in the agent code,
 and guides the permissions handoff to your Global Administrator. Supports .NET, Node.js, and Python.
 
+The generated wiring depends on the Agent 365 SDK version your project resolves. On **stable 3.x**,
+MCP tools are created for each turn and their connections are closed when the turn ends
+(`GetMcpToolSetAsync` / `RemoveToolServersAsync` in .NET, `closeToolServers` in Node.js, a per-turn
+service with its cleanup method in Python). On **2.x**, the skill uses the earlier APIs. A 3.x preview
+may lack the cleanup methods; the skill leaves preview wiring unchanged. Re-run after upgrading to stable 3.x.
+
+The **Python Semantic Kernel WorkIQ connector** is retired from v3. Earlier releases remain available. For v3 WorkIQ tools, [migrate your Python agent to Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/migration-guide/from-semantic-kernel/). The .NET Semantic Kernel connector is unchanged.
+
 Available tools: Mail, Calendar, Teams, SharePoint, OneDrive, Word, User, Copilot, Dataverse/Dynamics 365.
 
 **Trigger phrases:**
@@ -499,8 +507,11 @@ The plugin is designed around a least-privilege model — it cannot exceed the p
 
 - [Agent 365 Developer Docs](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/)
 - [A365 CLI Develop Commands](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/reference/cli/develop)
+- [A365 Tooling (WorkIQ MCP servers)](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/tooling)
 - [A365 Observability](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/observability)
 - [AI-Guided Setup](https://learn.microsoft.com/en-us/microsoft-agent-365/developer/ai-guided-setup)
+- Agent 365 SDKs: [.NET](https://github.com/microsoft/Agent365-dotnet) · [Node.js](https://github.com/microsoft/Agent365-nodejs) · [Python](https://github.com/microsoft/Agent365-python)
+- Observability migration guides (the SDK observability packages are retired in 3.x): [.NET](https://github.com/microsoft/Agent365-dotnet/blob/main/docs/observability-migration.md) · [Node.js](https://github.com/microsoft/Agent365-nodejs/blob/main/docs/observability-migration.md) · [Python](https://github.com/microsoft/Agent365-python/blob/main/docs/observability-migration.md)
 - [Node.js LangChain Sample](https://github.com/microsoft/Agent365-Samples/tree/main/nodejs/langchain/sample-agent)
 - [Node.js OpenAI Sample](https://github.com/microsoft/Agent365-Samples/tree/main/nodejs/openai/sample-agent)
 - [Node.js Claude Sample](https://github.com/microsoft/Agent365-Samples/tree/main/nodejs/claude/sample-agent)

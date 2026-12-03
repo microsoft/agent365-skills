@@ -44,8 +44,6 @@ dependencies = [
     # Microsoft Agent 365 SDK packages (GA 1.0.0)
     "microsoft-agents-a365-runtime >= 1.0.0",
     "microsoft-agents-a365-notifications >= 1.0.0",
-    "microsoft-agents-a365-observability-core >= 1.0.0",
-    "microsoft-agents-a365-observability-hosting >= 1.0.0",
     "microsoft-agents-a365-tooling >= 1.0.0",
 
     # MCP tooling adapter (install one matching your framework — parity with .NET IMcpToolRegistrationService)
@@ -53,11 +51,10 @@ dependencies = [
     # "microsoft-agents-a365-tooling-extensions-openai >= 1.0.0",
     # "microsoft-agents-a365-tooling-extensions-claude >= 1.0.0",
 
-    "microsoft-opentelemetry >= 1.2.0",
+    # Observability: the Microsoft OpenTelemetry distro. Don't add the
+    # microsoft-agents-a365-observability-* packages — Agent 365 SDK 3.x retires them.
+    "microsoft-opentelemetry[hosting] >= 1.2.0",
 ]
-
-[tool.uv]
-prerelease = "allow"
 ```
 
 Install:
@@ -71,7 +68,7 @@ pip install -e .
 
 ## Tested-against version matrix
 
-Patterns in this reference are validated against these versions. pip excludes pre-releases by default (unlike npm's `latest` dist-tag behavior), so a plain `pip install` is safer than the Node.js equivalent — but `[tool.uv] prerelease = "allow"` flips that, so be aware that uv will pick up pre-releases of the A365 packages.
+These are tested versions, not upper bounds. Keep new installs on stable A365 packages; do not enable previews globally in uv.
 
 | Package | Tested version | Pin |
 |---------|----------------|-----|
@@ -81,15 +78,9 @@ Patterns in this reference are validated against these versions. pip excludes pr
 | `microsoft-agents-activity` | 0.9.x | unpinned |
 | `microsoft-agents-a365-runtime` | 1.0.0 | `>= 1.0.0` |
 | `microsoft-agents-a365-notifications` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-a365-observability-core` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-a365-observability-hosting` | 1.0.0 | `>= 1.0.0` |
 | `microsoft-agents-a365-tooling` | 1.0.0 | `>= 1.0.0` |
 | `microsoft-agents-a365-tooling-extensions-agentframework` | 1.0.0 | `>= 1.0.0` |
 | `microsoft-opentelemetry` | 1.2.0 | `>= 1.2.0` |
-
-> If you want to **block** preview upgrades while uv has `prerelease = "allow"`, change the constraint to `== 1.0.0` (exact pin) on the A365 packages. Removing the `[tool.uv] prerelease = "allow"` line is now safe — `microsoft-opentelemetry` reached GA at `1.2.0`, so plain `pip install` / `uv sync` resolves stable versions without `--pre`.
-
-> **Preview package workarounds:** if you end up on a `microsoft-agents-a365-*` pre-release, expect type shapes to drift from the GA AgentInterface contract. Common compile-break: `add_tool_servers_to_agent` may require `initial_tools=[]` as a positional arg in preview vs keyword in GA. Pass `initial_tools=[]` explicitly to be safe. Downgrade to `== 1.0.0` if drift becomes painful.
 
 ---
 
@@ -131,9 +122,10 @@ class MyAgent(AgentInterface):
     """AI Teammate agent using AgentFramework."""
 
     def __init__(self):
-        # Persistent agent + its chat client. add-workiq-tools' setup_mcp_servers
-        # reassigns self.agent via add_tool_servers_to_agent(chat_client=self.chat_client,
-        # ...), so BOTH must live on self (not as locals) or MCP wiring breaks at runtime.
+        # Persistent agent + its chat client. add-workiq-tools' setup_mcp_servers calls
+        # add_tool_servers_to_agent(chat_client=self.chat_client, ...): on tooling SDK 2.x it
+        # reassigns self.agent; on 3.x it builds a per-turn agent and never stores it on self.
+        # BOTH must live on self (not as locals) or MCP wiring breaks at runtime.
         self.agent: ChatAgent | None = None
         self.chat_client: AzureOpenAIChatClient | None = None
 
@@ -672,9 +664,10 @@ class MyAgent(AgentInterface):
     """AI Teammate agent using the OpenAI Agents SDK."""
 
     def __init__(self):
-        # Persistent agent — created ONCE and reused across turns. add-workiq-tools'
-        # setup_mcp_servers reassigns this SAME attribute (self.agent) via
-        # add_tool_servers_to_agent, so the MCP tools live on it. mcp_servers=[] gives
+        # Persistent agent — created ONCE. add-workiq-tools' setup_mcp_servers passes it to
+        # add_tool_servers_to_agent: on tooling SDK 2.x it reassigns this SAME attribute
+        # (self.agent), so the MCP tools live on it; on 3.x it's the base agent each turn's
+        # copy is built from, and it's never reassigned. mcp_servers=[] gives
         # dataclasses.replace() a field to carry forward before WorkIQ is wired.
         self.agent: Agent | None = None
         self.mcp_servers: list = []
@@ -877,7 +870,6 @@ dependencies = [
 ]
 
 [tool.uv]
-prerelease = "allow"
 override-dependencies = [
     # Pin OTel stack — google-adk requires sdk<1.39.0
     "opentelemetry-api>=1.38.0,<1.39.0",
@@ -1111,6 +1103,7 @@ class MyAgent(AgentInterface):
 ## agent.py — Semantic Kernel variant (best-effort)
 
 No official Python Semantic Kernel + AI Teammate sample exists in Agent365-Samples. This is a best-effort pattern.
+This variant provides hosting, not a v3 WorkIQ connector. For Python WorkIQ on v3, migrate to Agent Framework.
 
 ```toml
 # pyproject.toml additions

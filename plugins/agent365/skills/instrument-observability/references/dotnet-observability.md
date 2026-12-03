@@ -24,7 +24,12 @@ into a .NET AgentFramework agent. All samples mirror the official Microsoft Lear
 
 ## NuGet Packages
 
-| Package | Purpose |
+The `Microsoft.Agents.A365.Observability.*` names below are the **namespaces** that hold the A365
+observability types. The `Microsoft.OpenTelemetry` distro (next table) provides all of them. The
+standalone packages that used to ship them (`Microsoft.Agents.A365.Observability.Runtime`,
+`.Hosting` and `.Extensions.*`) are retired in Agent 365 SDK 3.x.
+
+| Namespace | Purpose |
 |---------|---------|
 | `Microsoft.Agents.A365.Observability.Runtime` | `AddA365Tracing()`, `BaggageBuilder`, `EnvironmentUtils` — required for all agents |
 | `Microsoft.Agents.A365.Observability.Hosting` | `AddAgenticTracingExporter()` — legacy delegated-route OBO token caching (do not use for telemetry); `AddServiceTracingExporter()` — S2S token cache (`IExporterTokenCache<string>`) |
@@ -74,13 +79,13 @@ dotnet add package Microsoft.Identity.Client
 > either — the distro's auto-instrumentation toggles (`o.Instrumentation.Enable*`) replace
 > them. Mixing the two produces duplicate spans.
 
-Legacy two-package install (pre-distro, kept only for existing agents migrating off the
-individual packages — pick one style per project):
-```bash
-# Legacy — do NOT combine with Microsoft.OpenTelemetry
-dotnet add package Microsoft.Agents.A365.Observability.Runtime
-dotnet add package Microsoft.Agents.A365.Observability.Hosting   # OBO/agentic-user only
-```
+> **Retired in Agent 365 SDK 3.x:** the standalone `Microsoft.Agents.A365.Observability.Runtime`,
+> `.Hosting`, `.Extensions.AgentFramework`, `.Extensions.SemanticKernel` and `.Extensions.OpenAI`
+> packages are no longer built or released. Never add them. A project that still references them
+> (the earlier two-package install) migrates to `Microsoft.OpenTelemetry`: remove those
+> `<PackageReference>` entries and wire `UseMicrosoftOpenTelemetry()` as shown below. The
+> `Microsoft.Agents.A365.Observability.*` **namespaces** in the table above are unchanged — the
+> distro provides them, so existing `using` directives keep compiling.
 
 ---
 
@@ -668,20 +673,23 @@ ignores. `ClientId` / `ClientSecret` are not read on this path: `AgentAppTokenRe
 }
 ```
 
-### Legacy two-package wiring (kept for reference, do not use with the distro)
+### Legacy two-package wiring (kept for recognition and migration only)
 
-The pre-distro wiring used two separate calls:
+The pre-distro wiring used two separate calls. Its packages
+(`Microsoft.Agents.A365.Observability.Hosting` / `.Runtime`) are retired as of Agent 365 SDK 3.x —
+no longer built or released — so never generate this wiring; migrate it when you find it:
 
 ```csharp
-// Legacy — use only if NOT using Microsoft.OpenTelemetry distro
+// Legacy — recognize and migrate; don't generate
 builder.Services.AddAgenticTracingExporter();   // from Microsoft.Agents.A365.Observability.Hosting
 builder.AddA365Tracing();                        // from Microsoft.Agents.A365.Observability.Runtime
 ```
 
 These are subsumed by `UseMicrosoftOpenTelemetry()` and the distro package — mixing the
-two causes CS0433 duplicate-type errors. Pick one wiring style per project. The legacy
+two causes CS0433 duplicate-type errors. The legacy
 `AddAgenticTracingExporter()` wiring exports over the delegated route with OBO tokens; migrate
-it to the distro with `o.Agent365.UseS2SEndpoint = true` and `AgentAppTokenResolver`. Offline
+it to the distro with `o.Agent365.UseS2SEndpoint = true` and `AgentAppTokenResolver`, and remove the
+legacy `<PackageReference>` entries. Offline
 storage is on by default in Microsoft.OpenTelemetry 1.1.0+, so set
 `o.Agent365.DisableOfflineStorage = true` until the installed release enforces S2S for both live
 and replayed exports, or clear the storage directory.

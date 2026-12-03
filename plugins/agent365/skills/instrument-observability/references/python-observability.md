@@ -5,9 +5,12 @@ into a Python agent. Aligned with `microsoft-opentelemetry` **GA 1.2.x** (releas
 
 > **Major shift from earlier 0.x:** the legacy packages
 > (`microsoft-agents-a365-observability-core`, `-hosting`, `-runtime`, and the four
-> `-extensions-*` packages) are **deprecated**. The entry point `use_microsoft_opentelemetry`
-> ships from `microsoft-opentelemetry`, but `BaggageBuilder`, `get_observability_authentication_scope`,
-> and the scope types are still importable from their legacy module paths (transitive deps).
+> `-extensions-*` packages) are **retired** — Agent 365 SDK 3.x no longer builds or releases them.
+> The entry point `use_microsoft_opentelemetry` ships from `microsoft-opentelemetry`, and
+> `BaggageBuilder` and the scope types import from `microsoft.opentelemetry.a365.*`. On 2.x,
+> existing code may still import them, and `get_observability_authentication_scope`, from the
+> legacy module paths (transitive deps); `microsoft-agents-a365-runtime` 3.x removes
+> `get_observability_authentication_scope()`. Migrate those imports.
 > See `MIGRATION_A365.md` in the distro repo for the authoritative migration guide.
 >
 > **Sample-lag note (2026-05):** `Agent365-Samples/python/agent-framework/sample-agent` is the verified canonical sample — it uses **manual per-turn `BaggageBuilder()` in the handler** (NOT `ObservabilityHostingManager` middleware) and imports `BaggageBuilder` from `microsoft.opentelemetry.a365.core.middleware.baggage_builder`. The OpenAI sample still uses the legacy `configure(...)` + `OpenAIAgentsTraceInstrumentor().instrument()` pattern — the skill direction (unified `use_microsoft_opentelemetry`) is forward-looking; migrate existing code to it.
@@ -67,7 +70,6 @@ If `pyproject.toml` lists `google-adk`, `uv sync` will spin for minutes resolvin
 ```toml
 # pyproject.toml — merge into existing [tool.uv] or add this block
 [tool.uv]
-prerelease = "allow"
 override-dependencies = [
     "opentelemetry-api>=1.38.0,<1.39.0",
     "opentelemetry-sdk>=1.38.0,<1.39.0",
@@ -1058,7 +1060,7 @@ python -c "from microsoft.opentelemetry import use_microsoft_opentelemetry; from
 | `ObservabilityHostingOptions` | `microsoft.opentelemetry.a365.hosting` | Options for `ObservabilityHostingManager.configure` (defaults: `enable_baggage=False`, `enable_output_logging=False`) |
 | `BaggageMiddleware` | `microsoft.opentelemetry.a365.hosting` | Adapter middleware — registered by `ObservabilityHostingManager` |
 | `AgenticTokenCache` | `microsoft.opentelemetry.a365.hosting.token_cache_helpers` | Legacy cache of delegated tokens. Do not use it for telemetry: the S2S route rejects delegated tokens |
-| `get_observability_authentication_scope()` | `microsoft_agents_a365.runtime.environment_utils` | Returns the default OAuth scope string. Not needed for telemetry: the app-only resolver requests the scope itself |
+| `get_observability_authentication_scope()` | `microsoft_agents_a365.runtime.environment_utils` (2.x; removed in 3.x) | Returns the default OAuth scope string. Not needed for telemetry: the app-only resolver requests the scope itself |
 | `InvokeAgentScope.start(request, scope_details, agent_details, caller_details)` | `microsoft.opentelemetry.a365.core` | Agent invocation scope (context manager) |
 | `ExecuteToolScope.start(request, tool_details, agent_details)` | `microsoft.opentelemetry.a365.core` | Tool execution scope (context manager) |
 | `InferenceScope.start(request, inference_details, agent_details)` | `microsoft.opentelemetry.a365.core` | LLM inference scope (context manager) |
