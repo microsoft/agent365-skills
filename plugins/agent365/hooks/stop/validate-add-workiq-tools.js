@@ -109,7 +109,7 @@ function nodeRequiresLifecycle(pkgJsonFiles, packages) {
   return null;
 }
 
-function pythonRequiresLifecycle(reqFiles, packages) {
+function* pythonEnvironments() {
   const venvSitePackages = [];
   for (const venv of ['.venv', 'venv', 'env']) {
     venvSitePackages.push(path.join(cwd, venv, 'Lib', 'site-packages'));
@@ -119,16 +119,28 @@ function pythonRequiresLifecycle(reqFiles, packages) {
       }
     } catch { /* no POSIX venv layout */ }
   }
+  for (const dir of venvSitePackages) {
+    let entries;
+    try { entries = fs.readdirSync(dir); } catch { continue; }
+    yield entries;
+  }
+}
+
+function installedPythonVersion(entries, pkg) {
+  const distInfo = new RegExp(`^${pkg.replace(/-/g, '_')}-(\\d+[^-]*)\\.dist-info$`, 'i');
+  for (const entry of entries) {
+    const m = entry.match(distInfo);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function pythonRequiresLifecycle(reqFiles, packages) {
+  const environments = [...pythonEnvironments()];
   for (const pkg of packages) {
-    // Installed: <name>-<version>.dist-info in a project virtualenv.
-    const distInfo = new RegExp(`^${pkg.replace(/-/g, '_')}-(\\d+[^-]*)\\.dist-info$`, 'i');
-    for (const dir of venvSitePackages) {
-      let entries = [];
-      try { entries = fs.readdirSync(dir); } catch { continue; }
-      for (const entry of entries) {
-        const m = entry.match(distInfo);
-        if (m) return requiresLifecycle(m[1]);
-      }
+    for (const entries of environments) {
+      const installed = installedPythonVersion(entries, pkg);
+      if (installed) return requiresLifecycle(installed);
     }
     // Declared: "<name> >= 3.0.0.dev5" in requirements.txt / pyproject.toml. A specifier that
     // starts with an upper bound only (<, <=, !=) says nothing about the minimum, so it's skipped.
@@ -183,6 +195,19 @@ if (HARD_STOP_PAIRS.has(`${cachedLanguage}:${agentStack}`)) {
     note: `Skill exited at Phase 0B framework support guard — (${cachedLanguage}, ${agentStack}) has no Microsoft adapter; no MCP wiring expected.`,
   }));
   process.exit(0);
+}
+
+if (cachedLanguage === 'python' && agentStack === 'semantickernel') {
+  const packages = ['microsoft-agents-a365-tooling', 'microsoft-agents-a365-tooling-extensions-semantickernel'];
+  const versions = [...pythonEnvironments()].map(entries => packages.map(pkg => installedPythonVersion(entries, pkg)))
+    .find(pair => pair.some(Boolean));
+  if (!versions?.every(v => /^2(?:\.\d+)+$/.test(v))) {
+    process.stdout.write(JSON.stringify({
+      ok: true,
+      note: 'No Python Semantic Kernel WorkIQ connector ships in v3. Migrate to Agent Framework; earlier releases remain available. No wiring expected.',
+    }));
+    process.exit(0);
+  }
 }
 
 // ── Check 1: ToolingManifest.json exists and contains a WorkIQ server ───────
@@ -435,7 +460,6 @@ function checkPython() {
     agentframework: { regex: /\.cleanup\(\s*\)/, name: 'cleanup()' },
     openai:         { regex: /\.cleanup_all_servers\(\s*\)/, name: 'cleanup_all_servers()' },
     googleadk:      { regex: /\.cleanup\(\s*\)/, name: 'cleanup()' },
-    semantickernel: { regex: /\.cleanup_connections\(\s*\)/, name: 'cleanup_connections()' },
   };
   const cleanup = cleanupByStack[agentStack];
   if (!cleanup || !anyFileContains(pyFiles, 'add_tool_servers_to_agent')) return;

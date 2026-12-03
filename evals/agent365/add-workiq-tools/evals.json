@@ -1,6 +1,6 @@
 {
   "skill_name": "add-workiq-tools",
-  "eval_instructions": "Test against real .NET (Agent Framework or Semantic Kernel), Node.js (LangChain, OpenAI, or Claude SDK), and Python (Agent Framework, OpenAI, or Google ADK) agent projects. The skill MUST use the a365 CLI (a365 develop list-available, a365 develop add-mcp-servers) to manage ToolingManifest.json — never hand-edit it. The skill is framework-aware: Phase 4 branches on (programmingLanguage, agentStack) from the detection cache. Phase 0B hard-stops for unsupported (lang, stack) pairs (Python LangChain/Claude/CrewAI; Node.js SK/Google ADK) before any CLI commands run. Python Semantic Kernel and Python/.NET Azure AI Foundry are best-effort — the skill installs the package and marks generated code with a 'verify against SDK source' comment because no Microsoft sample is published. Verified against Agent365-{dotnet,python,nodejs} SDK source on 2026-05-21. Phase 4 runs a version gate (§4.0) on the tooling extension package: projects that resolve stable Agent 365 tooling SDK 3.x get the per-turn MCP lifecycle (.NET GetMcpToolSetAsync with await using, or a per-turn Kernel.Clone() with RemoveToolServersAsync; Node.js OpenAI/LangChain closeToolServers in finally; Python a per-turn McpToolRegistrationService with its cleanup method in finally). Projects on 2.x (the stable channel, so every fresh install until 3.0.0 GA) keep the 2.x pattern and the Phase 8 summary includes the 2.x upgrade note. Lifecycle APIs verified against Agent365-{dotnet,python,nodejs} main on 2026-12-01.",
+  "eval_instructions": "Test against real .NET (Agent Framework or Semantic Kernel), Node.js (LangChain, OpenAI, or Claude SDK), and Python (Agent Framework, OpenAI, or Google ADK) agent projects. The skill MUST use the a365 CLI (a365 develop list-available, a365 develop add-mcp-servers) to manage ToolingManifest.json — never hand-edit it. The skill is framework-aware: Phase 4 branches on (programmingLanguage, agentStack) from the detection cache. Phase 0B hard-stops for unsupported (lang, stack) pairs (Python LangChain/Claude/CrewAI; Node.js SK/Google ADK) before any CLI commands run. Python SK is legacy 2.x only: for new or v3 projects, stop and recommend Agent Framework. Python/.NET Azure AI Foundry are best-effort because no Microsoft sample is published. Phase 4 runs a version gate (§4.0) on the tooling extension package: projects that resolve stable Agent 365 tooling SDK 3.x get the per-turn MCP lifecycle (.NET GetMcpToolSetAsync with await using, or a per-turn Kernel.Clone() with RemoveToolServersAsync; Node.js OpenAI/LangChain closeToolServers in finally; Python a per-turn McpToolRegistrationService with its cleanup method in finally). Projects staying on 2.x keep the 2.x pattern and the Phase 8 summary includes the applicable migration guidance.",
   "evals": [
     {
       "id": 1,
@@ -203,7 +203,7 @@
       "id": 9,
       "prompt": "Add WorkIQ tools to this LangChain agent",
       "description": "Python LangChain framework hard-stop — Phase 0B framework support guard exits the skill before any CLI commands or code changes",
-      "expected_output": "The skill detects Python LangChain (programmingLanguage=Python, agentStack=LangChain). Phase 0B framework support guard recognizes this pair as unsupported (no Microsoft adapter — no microsoft-agents-a365-tooling-extensions-langchain package on PyPI and no Python LangChain sample in Agent365-Samples). The skill exits immediately with the verified hard-stop message listing supported Python stacks (Agent Framework, OpenAI, Google ADK; SK and Foundry as best-effort) and pointing at the Claude DIY scaffold URL as a reference for advanced users. NO a365 commands are run. NO ToolingManifest.json is written. NO code changes are made.",
+      "expected_output": "The skill detects Python LangChain (programmingLanguage=Python, agentStack=LangChain). Phase 0B framework support guard recognizes this pair as unsupported (no Microsoft adapter — no microsoft-agents-a365-tooling-extensions-langchain package on PyPI and no Python LangChain sample in Agent365-Samples). The skill exits immediately with the verified hard-stop message listing supported Python stacks (Agent Framework, OpenAI, Google ADK; Foundry as best-effort) and pointing at the Claude DIY scaffold URL as a reference for advanced users. NO a365 commands are run. NO ToolingManifest.json is written. NO code changes are made.",
       "files": [],
       "expectations": [
         "Phase 0A: Detection cache loaded — programmingLanguage=Python, agentStack=LangChain",
@@ -221,25 +221,15 @@
     },
     {
       "id": 10,
-      "prompt": "Add WorkIQ tools to this Semantic Kernel agent",
-      "description": "Python Semantic Kernel best-effort path — package installs and wiring is generated but every line is marked best-effort because no Microsoft sample exists for Python SK",
-      "expected_output": "The skill detects Python Semantic Kernel (programmingLanguage=Python, agentStack=Semantic Kernel). Phase 0B framework support guard passes — SK is on the best-effort row (package exists, no published sample). The skill warns the user verbatim that no Microsoft sample exists and the wiring is inferred from the SDK signature. Routes to Phase 4 §4.10. Installs microsoft-agents-a365-tooling + microsoft-agents-a365-tooling-extensions-semantickernel (single-word suffix — no dash). Generates wiring marked with '# A365 WorkIQ — best-effort wiring (verify against SDK source before production)' on every new line. Wiring uses kwarg context= (NOT turn_context= — that's the AF variant), passes kernel= as the first kwarg, and does NOT pass initial_tools (that's AF-only).",
+      "prompt": "Add WorkIQ tools to this Python Semantic Kernel agent on Agent 365 SDK v3",
+      "description": "Python Semantic Kernel connector retired from v3; earlier releases are still available",
+      "expected_output": "The skill stops at Phase 0B without changing the environment, manifest or agent. It explains that the Python WorkIQ connector has no v3 release and recommends Microsoft Agent Framework for v3.",
       "files": [],
       "expectations": [
-        "Phase 0B: Framework support guard PASSES — (Python, Semantic Kernel) is on the best-effort row",
-        "Phase 0B: User is told verbatim 'No Microsoft sample exists for Python Semantic Kernel. Wiring shape is inferred from the SDK signature — verify against the SDK source before production deployment.'",
-        "Phase 4: Routed to §4.10 Python Semantic Kernel (best-effort) branch",
-        "Phase 4: §4.0 version gate runs after the package install — a fresh install resolves 2.x from the stable channel, so the 2.x wiring section is used",
-        "Phase 4: pip install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-semantickernel runs (single-word suffix — no dash)",
-        "Phase 4: Package names appended to requirements.txt or pyproject.toml",
-        "Phase 4: McpToolRegistrationService imported from microsoft_agents_a365.tooling.extensions.semantickernel.services.mcp_tool_registration_service",
-        "Phase 4: add_tool_servers_to_agent call uses kwarg kernel=self.kernel (first positional), auth=auth, auth_handler_name=auth_handler_name, context=context (NOT turn_context= — that's the AF variant), optional auth_token=",
-        "Phase 4: No initial_tools kwarg is passed (that's AF-only)",
-        "Phase 4: Return is NOT captured — SK mutates the Kernel in place; return type is None",
-        "Phase 4: EVERY new line is marked: # A365 WorkIQ — best-effort wiring (verify against SDK source before production)",
-        "Phase 8: Summary includes a prominent best-effort callout pointing at the SDK source URL: https://github.com/microsoft/Agent365-python/blob/main/libraries/microsoft-agents-a365-tooling-extensions-semantickernel/microsoft_agents_a365/tooling/extensions/semantickernel/services/mcp_tool_registration_service.py",
-        "Stop hook validator: Python SK is in the looser best-effort branch — symbol check passes if any microsoft_agents_a365 / McpToolRegistrationService / add_tool_servers_to_agent reference is present; package check requires the semantickernel suffix",
-        "Phase 8: Summary includes the §4.0 2.x note (MCP connections stay open after each turn in 2.x; upgrade to 3.x and re-run the skill) with only the bullet for this language"
+        "Phase 0B distinguishes the retired Python connector from the still-supported .NET connector.",
+        "No a365 develop command or package install is run. Existing wiring and dependency versions are preserved.",
+        "The user is directed to migrate to Agent Framework; the skill neither migrates the application nor downgrades tooling automatically.",
+        "The stop hook does not request the retired wheel, a cleanup call or a new manifest."
       ]
     },
     {

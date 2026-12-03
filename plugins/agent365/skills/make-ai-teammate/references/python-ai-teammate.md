@@ -1103,6 +1103,7 @@ class MyAgent(AgentInterface):
 ## agent.py — Semantic Kernel variant (best-effort)
 
 No official Python Semantic Kernel + AI Teammate sample exists in Agent365-Samples. This is a best-effort pattern.
+This variant provides hosting, not a v3 WorkIQ connector. For Python WorkIQ on v3, migrate to Agent Framework.
 
 ```toml
 # pyproject.toml additions

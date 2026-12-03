@@ -158,11 +158,14 @@ WorkIQ extension adapters are only published by Microsoft for a subset of framew
 | `NodeJS` | `LangChain`, `OpenAI`, `Claude` | ✅ Supported (verified samples) |
 | `NodeJS` | `Semantic Kernel`, `Google ADK` | ❌ Hard-stop — no Microsoft package |
 | `Python` | `Agent Framework`, `OpenAI`, `Google ADK` | ✅ Supported (verified samples) |
-| `Python` | `Semantic Kernel`, `Azure AI Foundry` | ✅ Package exists; best-effort wiring (no published sample) |
+| `Python` | `Azure AI Foundry` | ✅ Package exists; best-effort wiring (no published sample) |
+| `Python` | `Semantic Kernel` | Legacy 2.x only. No v3 connector; migrate to Microsoft Agent Framework. |
 | `Python` | `LangChain` | ❌ Hard-stop — no package, no sample |
 | `Python` | `Claude`, `CrewAI` | ❌ Hard-stop in this skill — samples ship a local DIY scaffold (~165–600 lines), out of scope here |
 
-When hard-stopping, show this message (substitute the values and list the supported stacks for that language):
+**Python Semantic Kernel:** Stop here for new projects or v3 upgrades, before running the catalog CLI, changing the manifest, or installing packages. Tell the user: “The Python Semantic Kernel WorkIQ connector is retired from Agent 365 SDK v3. Earlier releases remain available. For v3, migrate the agent to Microsoft Agent Framework, then re-run this skill.” Do not swap frameworks or downgrade the SDK automatically. Only use §4.10 for an existing project staying on 2.x with both `microsoft-agents-a365-tooling` and `microsoft-agents-a365-tooling-extensions-semantickernel` already resolved to stable 2.x in its project environment. If the project has only a legacy lockfile, have the user restore it first; do not infer compatibility from an unbounded requirement.
+
+For the ❌ rows, show this message (substitute the values and list the supported stacks for that language):
 
 ```
 ❌  WorkIQ tools do not have a Microsoft-published adapter for ({programmingLanguage}, {agentStack}).
@@ -345,7 +348,7 @@ The wiring pattern depends on **both** `programmingLanguage` and `agentStack` fr
 | `Python` | `Agent Framework` | §4.7 — Python Agent Framework |
 | `Python` | `OpenAI` | §4.8 — Python OpenAI |
 | `Python` | `Google ADK` | §4.9 — Python Google ADK |
-| `Python` | `Semantic Kernel` | §4.10 — Python Semantic Kernel (best-effort; no published sample) |
+| `Python` | `Semantic Kernel` | §4.10 — existing 2.x connector only (see Phase 0B) |
 | `Python` | `Azure AI Foundry` | §4.11 — Python Azure AI Foundry (best-effort; no published sample) |
 
 > Detailed code patterns for each branch live in the language-specific reference docs:
@@ -391,7 +394,6 @@ The install commands in this skill resolve the stable channel, so a fresh instal
 | Python Agent Framework | `add_tool_servers_to_agent` on a per-turn service | `await tool_service.cleanup()` in `finally`; no `mcp_servers_initialized` flag |
 | Python OpenAI | `add_tool_servers_to_agent` on a per-turn service; use the returned agent | `await tool_service.cleanup_all_servers()` in `finally` |
 | Python Google ADK (Path A) | `add_tool_servers_to_agent` on a per-turn service and `base_agent.clone()` | `await tool_service.cleanup()` in `finally` |
-| Python Semantic Kernel | `add_tool_servers_to_agent` on a per-turn service and `base_kernel.clone()` | `await tool_service.cleanup_connections()` in `finally` |
 
 For every 3.x stack: one agent (or kernel / options) per turn, never shared by turns that run at the same time, and never stored on a long-lived object. In Python, also one `McpToolRegistrationService` per turn — its cleanup method closes everything the service created.
 
@@ -401,6 +403,8 @@ For every 3.x stack: one agent (or kernel / options) per turn, never shared by t
 > - .NET: first retarget the application to `net10.0` or later.
 > - Node.js: keep runtime, notifications, tooling and the framework extension on the same stable major.
 > - Python: update the project requirements and lockfile, not just the installed environment.
+
+For an existing Python Semantic Kernel connector, replace the in-place upgrade advice with the Agent Framework migration in Phase 0B. There is no 3.x wheel for this connector.
 
 ### ⚠️ Preserve-observability rule (applies to ALL §4.x branches that edit the message-handler file)
 
@@ -545,19 +549,9 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
    - **Path B — DIY scaffold (matches sample exactly):** ask the user *"Do you want the sample's exact behavior (AGENTIC_APP_ID env-var override + ~165-line local file)? Or the simpler PyPI-extension path?"* — if they pick Path B, copy `mcp_tool_registration_service.py` from `Agent365-Samples/python/google-adk/sample-agent/` into the project and import locally. The §4.0 gate doesn't apply to Path B — the DIY file keeps the sample's own lifecycle.
 5. Pre-skip the call if neither bearer token nor auth handler is available (Playground scenario).
 
-### §4.10 Python Semantic Kernel (BEST-EFFORT — no published sample)
+### §4.10 Python Semantic Kernel (legacy 2.x only, best-effort)
 
-Tell the user verbatim: *"No Microsoft sample exists for Python Semantic Kernel. Wiring shape is inferred from the SDK signature — verify against the SDK source before production deployment."*
-
-1. Install:
-   ```bash
-   pip3 install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-semantickernel 2>/dev/null \
-     || pip install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-semantickernel
-   ```
-   Edit `requirements.txt` / `pyproject.toml`.
-2. Run the **§4.0 version gate** on `microsoft-agents-a365-tooling-extensions-semantickernel`.
-3. **Read** `python-workiq.md` — section "Python Semantic Kernel — Wiring (BEST-EFFORT — no published sample)".
-4. **Edit** the agent code with the best-effort call site for the detected major (3.x: per-turn service and `self.kernel.clone()`, `await tool_service.cleanup_connections()` in `finally`; 2.x: call on `self.kernel`). Mark every new line with `# A365 WorkIQ — best-effort wiring (verify against SDK source before production)`.
+Use only the stable 2.x packages verified in Phase 0B; do not install or upgrade packages in this branch. Follow the legacy call site in `python-workiq.md` (“Python Semantic Kernel — legacy 2.x wiring”). Mark new lines `# A365 WorkIQ — best-effort wiring (verify against SDK source before production)`. Do not reuse a kernel carrying one caller's headers for another caller. For v3, direct the user to Agent Framework instead of generating SK wiring.
 
 ### §4.11 Python Azure AI Foundry (BEST-EFFORT — no published sample)
 

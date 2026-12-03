@@ -231,6 +231,8 @@ MCP tools are created for each turn and their connections are closed when the tu
 service with its cleanup method in Python). On **2.x**, the skill uses the earlier APIs. A 3.x preview
 may lack the cleanup methods; the skill leaves preview wiring unchanged. Re-run after upgrading to stable 3.x.
 
+The **Python Semantic Kernel WorkIQ connector** is retired from v3. Earlier releases remain available. For v3 WorkIQ tools, [migrate your Python agent to Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/migration-guide/from-semantic-kernel/). The .NET Semantic Kernel connector is unchanged.
+
 Available tools: Mail, Calendar, Teams, SharePoint, OneDrive, Word, User, Copilot, Dataverse/Dynamics 365.
 
 **Trigger phrases:**

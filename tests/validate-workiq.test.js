@@ -380,6 +380,34 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Python)', () => {
   const AF = 'microsoft-agents-a365-tooling-extensions-agentframework';
   const ADK = 'microsoft-agents-a365-tooling-extensions-googleadk';
 
+  test('Semantic Kernel on v3 stops before requiring a manifest or a retired connector', () => {
+    const dir = createFixture({
+      '.a365-workspace-detection.local.json': cacheFor('Python', 'Semantic Kernel'),
+      'requirements.txt': 'microsoft-agents-a365-tooling==3.0.0',
+      '.venv/Lib/site-packages/microsoft_agents_a365_tooling-3.0.0.dist-info/METADATA': '',
+      '.venv/Lib/site-packages/microsoft_agents_a365_tooling_extensions_semantickernel-2.0.0.dist-info/METADATA': '',
+    });
+    try {
+      const r = runValidator(VALIDATOR, dir);
+      assert.equal(r.ok, true, r.reason);
+      assert.match(r.note, /Migrate to Agent Framework/);
+    } finally { cleanup(dir); }
+  });
+
+  test('Semantic Kernel with both legacy 2.x wheels still validates the wiring', () => {
+    const files = {
+      '.a365-workspace-detection.local.json': cacheFor('Python', 'Semantic Kernel'),
+      'requirements.txt': 'microsoft-agents-a365-tooling-extensions-semantickernel==2.0.0',
+      '.venv/lib/python3.12/site-packages/microsoft_agents_a365_tooling-2.0.0.dist-info/METADATA': '',
+      '.venv/lib/python3.12/site-packages/microsoft_agents_a365_tooling_extensions_semantickernel-2.0.0.dist-info/METADATA': '',
+    };
+    const missing = run({ ...files, 'agent.py': '' });
+    assert.equal(missing.ok, false);
+    assert.match(missing.reason, /No .py file references/);
+    const wired = run({ ...files, 'agent.py': 'await service.add_tool_servers_to_agent(kernel=kernel)' });
+    assert.equal(wired.ok, true, wired.reason);
+  });
+
   test('OpenAI 3.x without cleanup_all_servers → reports it', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('Python', 'OpenAI'),

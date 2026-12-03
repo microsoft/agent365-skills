@@ -380,7 +380,7 @@ Ask: "What language and framework are you using?" and set `language` and `agentS
       - .NET SK: `AddToolServersToAgentAsync` in `**/*.cs`
       - Python AF / OpenAI / Google ADK: `add_tool_servers_to_agent` in `**/*.py`
   - `wiq_lifecycle` (gated — only relevant when the project resolves stable Agent 365 tooling SDK 3.x (not a prerelease); see `add-workiq-tools` SKILL.md § 4.0):
-      the stack's 3.x per-turn lifecycle symbol is present — `GetMcpToolSetAsync` (.NET AF), `RemoveToolServersAsync` (.NET SK), `closeToolServers` (NodeJS OpenAI / LangChain), or the per-turn service's `cleanup()` / `cleanup_all_servers()` / `cleanup_connections()` (Python AF and Google ADK / OpenAI / SK). Not applicable on 2.x, for NodeJS Claude SDK, or for Azure AI Foundry.
+      the stack's 3.x per-turn lifecycle symbol is present — `GetMcpToolSetAsync` (.NET AF), `RemoveToolServersAsync` (.NET SK), `closeToolServers` (NodeJS OpenAI / LangChain), `cleanup()` (Python AF / Google ADK) or `cleanup_all_servers()` (Python OpenAI). Not applicable on 2.x, for NodeJS Claude SDK, or for Azure AI Foundry. There is no Python SK WorkIQ connector in v3; recommend migrating to Agent Framework rather than scaffolding one.
   - `wiq_word_mention` (gated — only relevant when stack = Node.js LangChain AND manifest contains `mcp_WordServer`):
       `WpxComment` AND `proactive` AND `userKeyToConversationId` all present in `src/**/*.ts`
   - `has_workiq_complete` = `wiq_manifest && wiq_code && (3.x lifecycle present OR not applicable) && (Word-mention gate satisfied OR not applicable)`

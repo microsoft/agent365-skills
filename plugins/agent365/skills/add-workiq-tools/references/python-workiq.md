@@ -13,8 +13,8 @@ Reference for the `add-workiq-tools` skill. The CLI workflow (`list-available` �
 ## SDK version gate (2.x vs 3.x)
 
 Stable Agent 365 SDK **3.x**
-changes `add_tool_servers_to_agent` for the OpenAI, Google ADK and Semantic Kernel extensions: every
-call removes the MCP servers, toolsets or plugins an earlier call added, so they reflect the current
+changes `add_tool_servers_to_agent` for the OpenAI and Google ADK extensions: every
+call removes the MCP servers or toolsets an earlier call added, so they reflect the current
 turn only. Pick the wiring section that matches the installed version of the extension package (see
 `SKILL.md` § 4.0 — `pip show <package>`, or the specifier in `requirements.txt` / `pyproject.toml`):
 
@@ -23,7 +23,7 @@ turn only. Pick the wiring section that matches the installed version of the ext
 | Agent Framework | New service per turn, per-turn agent from `add_tool_servers_to_agent`, `await tool_service.cleanup()` in `finally` | Set up once (`mcp_servers_initialized`) and reuse `self.agent` |
 | OpenAI | New service per turn, use the returned agent for that turn only, `await tool_service.cleanup_all_servers()` in `finally` | Reassign `self.agent` each turn |
 | Google ADK (Path A) | New service per turn, `turn_agent = base_agent.clone()` before the call, `await tool_service.cleanup()` in `finally` | Call on the shared agent |
-| Semantic Kernel | New service per turn, `kernel = base_kernel.clone()` before the call, `await tool_service.cleanup_connections()` in `finally` | Call on the shared kernel |
+| Semantic Kernel | No v3 connector. Migrate to Agent Framework. | Existing 2.x connector only; see legacy wiring below. |
 
 3.x rules for every stack:
 - **One `McpToolRegistrationService` per turn.** The cleanup method closes every server the service
@@ -37,7 +37,6 @@ Use stable packages; a `.dev` version number does not establish that the package
 Sources (3.x, `main`):
 - OpenAI: https://github.com/microsoft/Agent365-python/blob/main/libraries/microsoft-agents-a365-tooling-extensions-openai/docs/design.md
 - Google ADK: https://github.com/microsoft/Agent365-python/blob/main/libraries/microsoft-agents-a365-tooling-extensions-googleadk/docs/design.md
-- Semantic Kernel: https://github.com/microsoft/Agent365-python/blob/main/libraries/microsoft-agents-a365-tooling-extensions-semantickernel/docs/design.md
 
 ---
 
@@ -91,7 +90,7 @@ Run `a365 develop list-available` for the live catalog — these are capability 
 | `microsoft-agents-a365-tooling-extensions-agentframework` | Agent Framework adapter | [yes](https://github.com/microsoft/Agent365-Samples/blob/main/python/agent-framework/sample-agent/agent.py) |
 | `microsoft-agents-a365-tooling-extensions-openai` | OpenAI Agents SDK adapter | [yes](https://github.com/microsoft/Agent365-Samples/blob/main/python/openai/sample-agent/agent.py) |
 | `microsoft-agents-a365-tooling-extensions-googleadk` | Google ADK adapter | [yes](https://github.com/microsoft/Agent365-Samples/blob/main/python/google-adk/sample-agent/agent.py) |
-| `microsoft-agents-a365-tooling-extensions-semantickernel` | Semantic Kernel adapter | **no** — best-effort wiring below |
+| `microsoft-agents-a365-tooling-extensions-semantickernel` | Legacy Semantic Kernel adapter; no v3 wheel | **no** — existing 2.x projects only |
 | `microsoft-agents-a365-tooling-extensions-azureaifoundry` | Azure AI Foundry adapter | **no** — best-effort wiring below |
 
 > **Single-word framework suffixes — no internal dashes.** `microsoft-agents-a365-tooling-extensions-agent-framework` (with dash) is **not** a valid pip name and will fail `pip install` with "no matching distribution".
@@ -103,7 +102,7 @@ Run `a365 develop list-available` for the live catalog — these are capability 
   - Claude: https://github.com/microsoft/Agent365-Samples/blob/main/python/claude/sample-agent/mcp_tool_registration_service.py (~165 lines)
   - CrewAI: https://github.com/microsoft/Agent365-Samples/blob/main/python/crewai/sample_agent/mcp_tool_registration_service.py (~600 lines, ships its own MCP HTTP client)
 
-Install core + the matching adapter:
+Install core + the matching adapter (not for Semantic Kernel; see the Phase 0B guard):
 ```bash
 pip3 install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-<framework> 2>/dev/null \
   || pip install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-<framework>
@@ -595,10 +594,9 @@ async def attach_workiq_tools(agent, auth, auth_handler_name, turn_context, bear
 
 ---
 
-## Python Semantic Kernel — Wiring (BEST-EFFORT — no published sample)
+## Python Semantic Kernel — legacy 2.x wiring
 
-> **No Microsoft sample exists for this stack.** SDK package is published; wiring shape below is inferred from the SDK signature. **Verify against the SDK source before shipping to production:**
-> https://github.com/microsoft/Agent365-python/blob/main/libraries/microsoft-agents-a365-tooling-extensions-semantickernel/microsoft_agents_a365/tooling/extensions/semantickernel/services/mcp_tool_registration_service.py
+> The Python connector is retired from Agent 365 SDK v3. Earlier releases remain available. For new agents or v3 upgrades, migrate to Agent Framework. For a project staying on 2.x, the following best-effort pattern uses the [published 2.0.0 SDK source](https://github.com/microsoft/Agent365-python/blob/v2.0.0/libraries/microsoft-agents-a365-tooling-extensions-semantickernel/microsoft_agents_a365/tooling/extensions/semantickernel/services/mcp_tool_registration_service.py).
 
 **Import**:
 ```python
@@ -622,33 +620,7 @@ async def add_tool_servers_to_agent(
 async def cleanup_connections(self) -> None   # closes the MCP plugins this service connected
 ```
 
-**Best-effort call site (3.x — per-turn lifecycle)** — use when the project resolves **3.x** of
-`microsoft-agents-a365-tooling-extensions-semantickernel`. Follows the per-turn usage in the SDK's
-design doc: a new service and a `Kernel.clone()` of the base kernel for each turn, and
-`cleanup_connections()` in `finally`. Each call removes the MCP plugins an earlier call added
-(including copies made by `clone()`), so never register on the shared base kernel:
-
-```python
-# A365 WorkIQ — best-effort wiring (verify against SDK source before production)
-tool_service = McpToolRegistrationService()   # one service per turn
-kernel = self.kernel.clone()                  # one kernel per turn
-try:
-    await tool_service.add_tool_servers_to_agent(
-        kernel=kernel,
-        auth=auth,
-        auth_handler_name=auth_handler_name,
-        context=context,
-        # auth_token=...   # optional — dev only; empty == None falls through to OBO exchange in prod
-    )
-    # ...run this turn with `kernel` (not self.kernel)...
-finally:
-    # A365 WorkIQ — best-effort wiring (verify against SDK source before production)
-    await tool_service.cleanup_connections()
-```
-
-**Best-effort call site (2.x)** — use when the project resolves **2.x** of the extension (the current
-stable release). Mirrors the OpenAI shape since no published Python SK sample exists. Verify against
-the SDK file linked above before production:
+**Best-effort call site (2.x only):**
 
 ```python
 # A365 WorkIQ — best-effort wiring (verify against SDK source before production)
@@ -661,7 +633,7 @@ await self.tool_service.add_tool_servers_to_agent(
 )
 ```
 
-> **2.x connection lifetime:** in 2.x, plugins an earlier call added stay on a reused kernel when they aren't re-added, and their connections stay open until `cleanup_connections()` runs. Upgrade to 3.x and use the per-turn call site above.
+> **2.x connection lifetime:** plugins an earlier call added stay on a reused kernel when they aren't re-added, and their connections stay open until `cleanup_connections()` runs. Do not share a caller's registered kernel with another caller.
 
 The SK extension mutates the Kernel in place — there is no return value to reassign.
 
@@ -780,7 +752,7 @@ All WorkIQ servers use **delegated** scopes — they require an OBO token (signe
 | `add_tool_servers_to_agent` returns None / empty tools | Run `a365 develop list-configured` — verify servers are listed. Check `PYTHON_ENVIRONMENT` is set correctly for your environment (Development for local; Production or any other non-`Development` value for prod). |
 | `AttributeError: ... has no attribute 'get_mcp_tools_async'` | Method does not exist on any Python extension. Use `add_tool_servers_to_agent`. (Older revisions of this reference invented the name `get_mcp_tools_async` — the SDK never exposed it.) |
 | MCP calls fail mid-turn after another turn starts (3.x) | Two turns share a `McpToolRegistrationService`, agent or kernel — each call closes the servers it replaces, and each cleanup closes everything its service created. Create the service and the agent / kernel per turn |
-| MCP sessions / connections pile up over time | 2.x: expected — upgrade to 3.x. 3.x: a handler that runs the agent doesn't call the cleanup method (`cleanup()` / `cleanup_all_servers()` / `cleanup_connections()`) in `finally` |
+| MCP sessions / connections pile up over time | 2.x: see the legacy connection-lifetime notes. 3.x: check that the handler calls `cleanup()` or `cleanup_all_servers()` in `finally`. For Python SK, migrate to Agent Framework rather than upgrading the connector. |
 | `ModuleNotFoundError: microsoft_agents_a365.tooling.extensions.langchain` | No LangChain extension exists. See "Python LangChain — UNSUPPORTED" section. |
 | `TypeError: ... unexpected keyword argument 'context'` (or `turn_context`) | AF extension uses `turn_context=`. OpenAI / SK / ADK use `context=`. Do not cross-paste between framework sections. |
 | `TypeError: add_tool_servers_to_agent() missing 1 required positional argument: 'initial_tools'` | AF extension requires `initial_tools`. Pass `initial_tools=[]` for MCP-only. |
