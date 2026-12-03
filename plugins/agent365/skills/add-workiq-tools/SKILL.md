@@ -360,7 +360,7 @@ For every branch:
 
 ### §4.0 — Tooling SDK version gate (run in every branch, after its install step)
 
-Agent 365 SDK **3.x** adds a per-turn MCP lifecycle: tools are created for each turn and their connections are closed when the turn ends. 3.x is in preview (the stable release is 2.0.0) and the 2.x packages don't have these APIs, so generate the 3.x pattern **only** when the project resolves 3.x. Never upgrade the user's packages to a preview yourself.
+Agent 365 SDK **3.x** adds a per-turn MCP lifecycle: tools are created for each turn and their connections are closed when the turn ends. Use the stable channel for new installs. Never select a preview to obtain these APIs.
 
 **Detect `toolingSdkMajor`** from the framework's extension package (fall back to the core tooling package when the extension isn't referenced). Prefer the installed version; use the declared version when nothing is installed yet:
 
@@ -370,10 +370,12 @@ Agent 365 SDK **3.x** adds a per-turn MCP lifecycle: tools are created for each 
 | Node.js | `version` in `node_modules/@microsoft/agents-a365-tooling-extensions-<stack>/package.json` (or `npm ls <package>`) | its range in `package.json` |
 | Python | `pip show microsoft-agents-a365-tooling-extensions-<stack>` → `Version:` | its specifier in `requirements.txt` / `pyproject.toml` |
 
-The major is the leading integer of the version or range: `3.0.0-preview.3`, `3.0.0.dev5`, `^3.0.0-preview.3`, `>=3.0.0.dev5` and `3.*` are all 3.
+Check the full resolved version, not just its leading digit. A 3.x prerelease can predate the lifecycle APIs. If the project selects a 3.x preview or Python dev release, leave its wiring unchanged and report that this skill targets the stable API; re-run after installing stable 3.x. A declaration alone does not establish that a preview implements the stable API.
 
-- **`toolingSdkMajor` ≥ 3** → use the reference sections marked **3.x — per-turn lifecycle**.
+- **Stable `toolingSdkMajor` ≥ 3** → use the reference sections marked **3.x — per-turn lifecycle**. For .NET, the **application** must target `net10.0` or later; installing the .NET 10 SDK alone does not retarget it.
 - **`toolingSdkMajor` ≤ 2, or unknown** → use the sections marked **2.x** (the existing pattern) and add the 2.x note below to the Phase 8 summary.
+
+Do not apply a 2.x example that caches a caller's registered tools or headers on a shared agent, kernel, or service. If the host can serve multiple callers and turn-local registration is not available in the selected pattern, leave that wiring unchanged and report the limitation instead.
 
 The install commands in this skill resolve the stable channel, so a fresh install gets 2.x until 3.0.0 is GA.
 
@@ -395,10 +397,10 @@ For every 3.x stack: one agent (or kernel / options) per turn, never shared by t
 
 **2.x note** — when `toolingSdkMajor` ≤ 2 (or unknown), add this to the Phase 8 summary, with only the bullet for the agent's language:
 
-> ⚠️ This agent uses Agent 365 tooling SDK {version} (2.x). In 2.x, the MCP connections that a turn opens stay open after the turn ends, and an agent or kernel that's reused across turns can keep earlier turns' MCP servers and request headers. Agent 365 SDK 3.x adds a per-turn MCP lifecycle that closes them when the turn ends. 3.x is in preview until 3.0.0 is GA; when you upgrade, re-run `/agent365:add-workiq-tools` to switch the wiring to the per-turn pattern.
-> - .NET: `dotnet add package <extension package> --prerelease` (3.x targets `net10.0` only)
-> - Node.js: `npm install @microsoft/agents-a365-tooling@next <extension package>@next` (keep every `@microsoft/agents-a365-*` package on the same major)
-> - Python: `pip install --pre --upgrade microsoft-agents-a365-tooling <extension package>`, then update the version specifier in `requirements.txt` / `pyproject.toml`
+> The detected Agent 365 tooling version is {version or "unknown"}. The earlier wiring does not guarantee per-turn cleanup. Do not reuse agents, kernels, or tools carrying one caller's headers for another caller. Once stable 3.x is available on your feed, update your A365 packages together, then re-run `/agent365:add-workiq-tools`.
+> - .NET: first retarget the application to `net10.0` or later.
+> - Node.js: keep runtime, notifications, tooling and the framework extension on the same stable major.
+> - Python: update the project requirements and lockfile, not just the installed environment.
 
 ### ⚠️ Preserve-observability rule (applies to ALL §4.x branches that edit the message-handler file)
 
@@ -494,7 +496,7 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
    ```
 2. Run the **§4.0 version gate** on `@microsoft/agents-a365-tooling-extensions-claude`.
 3. **Read** `nodejs-workiq.md` — section "Claude SDK — Wiring (VERIFIED)".
-4. **Edit** the `getClient` factory. First arg to `addToolServersToAgent` is the `Options` object from `@anthropic-ai/claude-agent-sdk`, **not** an Agent. Mutates `options.allowedTools` and `options.mcpServers`; return type is `Promise<void>`. On both 2.x and 3.x, build the options inside `getClient` for each turn (or copy a module-level base with `{ ...baseOptions }` before registering) and never share them between concurrent turns. The Claude extension has no `closeToolServers` — no connection stays open after the call.
+4. **Edit** the `getClient` factory. First arg to `addToolServersToAgent` is the `Options` object from `@anthropic-ai/claude-agent-sdk`, **not** an Agent. Mutates `options.allowedTools` and `options.mcpServers`; return type is `Promise<void>`. Build fresh options for each turn. If using an unregistered base, copy the `allowedTools` array and `mcpServers` map too (see `nodejs-workiq.md`); a shallow copy shares them on 2.x. The Claude extension has no `closeToolServers`.
 
 ### §4.7 Python Agent Framework
 

@@ -7,17 +7,9 @@ Source: [Agent365-Samples/dotnet/agent-framework/sample-agent](https://github.co
 
 ## Required NuGet Packages
 
-Add to the `.csproj` file. Versions are **pinned to tested-against builds** — see "Tested-against version matrix" below for why.
+Use the install commands below for missing A365 packages; let NuGet write the resolved stable versions to the project. Keep the A365 packages on the same major. For stable 3.x, check the application's `TargetFramework` is `net10.0` or later before installing; the SDK installed on the developer machine does not change the application target.
 
 ```xml
-<!-- A365 SDK Packages (GA 1.0.0 as of 2026-05-01) -->
-<PackageReference Include="Microsoft.Agents.A365.Notifications" Version="1.0.0" />
-<PackageReference Include="Microsoft.Agents.A365.Runtime" Version="1.0.0" />
-<PackageReference Include="Microsoft.Agents.A365.Tooling" Version="1.0.0" />
-<PackageReference Include="Microsoft.Agents.A365.Tooling.Extensions.AgentFramework" Version="1.0.0" />
-<!-- Or, for other framework variants: -->
-<!-- <PackageReference Include="Microsoft.Agents.A365.Tooling.Extensions.SemanticKernel" Version="1.0.0" /> -->
-
 <!-- Agent Framework / hosting -->
 <PackageReference Include="Microsoft.Agents.AI" Version="1.6.2" />
 <PackageReference Include="Microsoft.Agents.Authentication.Msal" Version="1.5.184" />
@@ -29,10 +21,10 @@ Add to the `.csproj` file. Versions are **pinned to tested-against builds** — 
 
 Install via dotnet CLI:
 ```bash
-dotnet add package Microsoft.Agents.A365.Notifications --version 1.0.0
-dotnet add package Microsoft.Agents.A365.Runtime --version 1.0.0
-dotnet add package Microsoft.Agents.A365.Tooling --version 1.0.0
-dotnet add package Microsoft.Agents.A365.Tooling.Extensions.AgentFramework --version 1.0.0
+dotnet add package Microsoft.Agents.A365.Notifications
+dotnet add package Microsoft.Agents.A365.Runtime
+dotnet add package Microsoft.Agents.A365.Tooling
+dotnet add package Microsoft.Agents.A365.Tooling.Extensions.AgentFramework
 dotnet add package Microsoft.Agents.AI --version 1.6.2
 dotnet add package Microsoft.Agents.Authentication.Msal --version 1.5.184
 dotnet add package Microsoft.Agents.Hosting.AspNetCore --version 1.5.184
@@ -49,10 +41,10 @@ Patterns in this reference are validated against these specific versions. NuGet 
 
 | Package | Tested version | Pin style |
 |---------|----------------|-----------|
-| `Microsoft.Agents.A365.Notifications` | 1.0.0 | exact |
-| `Microsoft.Agents.A365.Runtime` | 1.0.0 | exact |
-| `Microsoft.Agents.A365.Tooling` | 1.0.0 | exact |
-| `Microsoft.Agents.A365.Tooling.Extensions.AgentFramework` | 1.0.0 | exact |
+| `Microsoft.Agents.A365.Notifications` | 1.0.0 | stable |
+| `Microsoft.Agents.A365.Runtime` | 1.0.0 | stable |
+| `Microsoft.Agents.A365.Tooling` | 1.0.0 | stable |
+| `Microsoft.Agents.A365.Tooling.Extensions.AgentFramework` | 1.0.0 | stable |
 | `Microsoft.Agents.AI` | 1.6.2 | exact |
 | `Microsoft.Agents.Authentication.Msal` | 1.5.184 | exact |
 | `Microsoft.Agents.Hosting.AspNetCore` | 1.5.184 | exact |
@@ -566,9 +558,6 @@ Source: [Agent365-Samples/dotnet/semantic-kernel/sample-agent](https://github.co
 ## Required NuGet Packages (Semantic Kernel)
 
 ```xml
-<!-- A365 SDK Packages (Notifications is GA as of 2026-05-01) -->
-<PackageReference Include="Microsoft.Agents.A365.Notifications" Version="1.0.0" />
-
 <!-- Agent Framework Packages -->
 <PackageReference Include="Microsoft.Agents.Authentication.Msal" Version="1.5.184" />
 <PackageReference Include="Microsoft.Agents.Hosting.AspNetCore" Version="1.5.184" />

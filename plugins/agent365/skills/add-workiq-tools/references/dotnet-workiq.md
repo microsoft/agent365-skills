@@ -424,7 +424,7 @@ All WorkIQ servers use **delegated** scopes — they require an OBO token (signe
 | `GetMcpToolsAsync` returns empty list | Run `a365 develop list-configured` — verify WorkIQ servers are listed |
 | `ObjectDisposedException` when an MCP tool is invoked (3.x) | The tool came from a disposed `McpToolSet` or a removed SK plugin — usually a tool cache that outlives the turn. Load tools per turn and remove the cache |
 | `InvalidOperationException` from `AddToolServersToAgentAsync` / `RemoveToolServersAsync` (3.x) | Two turns share one kernel. Use a per-turn `Kernel.Clone()` |
-| `GetMcpToolSetAsync` / `RemoveToolServersAsync` not found | The project resolves 2.x of the extension. Use the 2.x section, or upgrade to 3.x (`dotnet add package <extension> --prerelease`; requires `net10.0`) |
+| `GetMcpToolSetAsync` / `RemoveToolServersAsync` not found | Check the installed extension. For 2.x use the 2.x section. Use stable 3.x when available; the application must target `net10.0` or later. |
 | Token errors in dev | Run `a365 develop get-token`; set `BEARER_TOKEN_<SERVER>` env var |
 | 403 from WorkIQ server at runtime | GA has not run `a365 setup permissions mcp` — share `ToolingManifest.json` with admin |
 | `IMcpToolRegistrationService` not resolved | Add both singletons to `builder.Services` before `Build()` |

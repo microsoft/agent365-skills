@@ -12,7 +12,7 @@ Reference for the `add-workiq-tools` skill. The CLI workflow (`list-available` â
 
 ## SDK version gate (2.x vs 3.x)
 
-Agent 365 SDK **3.x** (pre-release on PyPI, for example `3.0.0.dev5`; the stable release is 2.0.0)
+Stable Agent 365 SDK **3.x**
 changes `add_tool_servers_to_agent` for the OpenAI, Google ADK and Semantic Kernel extensions: every
 call removes the MCP servers, toolsets or plugins an earlier call added, so they reflect the current
 turn only. Pick the wiring section that matches the installed version of the extension package (see
@@ -32,7 +32,7 @@ turn only. Pick the wiring section that matches the installed version of the ext
   turn still using them. Never store the per-turn agent on `self` â€” one instance serves every user.
 - **Cleanup in `finally`.** Closing on garbage collection is a fallback, not a replacement.
 
-Pip excludes pre-releases unless asked: `pip install --pre <package>` (or a `>=3.0.0.dev0` specifier).
+Use stable packages; a `.dev` version number does not establish that the package implements the 3.x lifecycle.
 
 Sources (3.x, `main`):
 - OpenAI: https://github.com/microsoft/Agent365-python/blob/main/libraries/microsoft-agents-a365-tooling-extensions-openai/docs/design.md

@@ -241,7 +241,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (.NET)', () => {
   test('AF 3.x with GetMcpToolsAsync only → reports GetMcpToolSetAsync', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Agent Framework'),
-      'MyAgent.csproj': csproj(AF, '3.0.0-preview.3'),
+      'MyAgent.csproj': csproj(AF, '3.0.0'),
       'Agent.cs': `var tools = await _toolService.GetMcpToolsAsync(agentId, UserAuthorization, handler, turnContext);`,
     });
     assert.equal(r.ok, false);
@@ -251,20 +251,39 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (.NET)', () => {
   test('AF 3.x with await using GetMcpToolSetAsync → ok', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Agent Framework'),
-      'MyAgent.csproj': csproj(AF, '3.0.0-preview.3'),
+      'MyAgent.csproj': csproj(AF, '3.0.0'),
       'Agent.cs': `await using var mcpTools = await _toolService.GetMcpToolSetAsync(agentId, UserAuthorization, handler, turnContext);`,
     });
     assert.equal(r.ok, true, r.reason);
   });
 
-  test('AF 3.x with GetMcpToolSetAsync but no disposal → reports disposal', () => {
+  test('AF 3.x disposing an unrelated resource does not dispose the tool set', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Agent Framework'),
-      'MyAgent.csproj': csproj(AF, '3.0.0-preview.3'),
-      'Agent.cs': `var mcpTools = await _toolService.GetMcpToolSetAsync(agentId, UserAuthorization, handler, turnContext);`,
+      'MyAgent.csproj': csproj(AF, '3.0.0'),
+      'Agent.cs': `await using var stream = OpenStream();\nvar mcpTools = await _toolService.GetMcpToolSetAsync(agentId, UserAuthorization, handler, turnContext);\nawait other.DisposeAsync();`,
     });
     assert.equal(r.ok, false);
     assert.match(r.reason, /McpToolSet is never disposed/);
+  });
+
+  test('AF accepts the documented explicit disposal of the acquired tool set', () => {
+    const r = run({
+      '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Agent Framework'),
+      'MyAgent.csproj': csproj(AF, '3.0.0'),
+      'Agent.cs': `McpToolSet? tools = null;\ntry { tools = await svc.GetMcpToolSetAsync(args); }\nfinally { if (tools is not null) await tools.DisposeAsync(); }`,
+    });
+    assert.equal(r.ok, true, r.reason);
+  });
+
+  test('AF does not require the stable lifecycle for a restored NuGet preview', () => {
+    const r = run({
+      '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Agent Framework'),
+      'MyAgent.csproj': csproj(AF, '3.0.0'),
+      'obj/project.assets.json': JSON.stringify({ libraries: { [`${AF}/3.0.0-preview.1`]: {} } }),
+      'Agent.cs': `var tools = await svc.GetMcpToolsAsync(args);`,
+    });
+    assert.equal(r.ok, true, r.reason);
   });
 
   test('AF 2.x with GetMcpToolsAsync → ok (2.x keeps the current pattern)', () => {
@@ -279,7 +298,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (.NET)', () => {
   test('SK 3.x via Directory.Packages.props without RemoveToolServersAsync → reports it', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Semantic Kernel'),
-      'Directory.Packages.props': `<Project><ItemGroup><PackageVersion Include="${SK}" Version="3.0.0-preview.3" /></ItemGroup></Project>`,
+      'Directory.Packages.props': `<Project><ItemGroup><PackageVersion Include="${SK}" Version="3.0.0" /></ItemGroup></Project>`,
       'MyAgent.csproj': `<Project><ItemGroup><PackageReference Include="${SK}" /></ItemGroup></Project>`,
       'Agent.cs': `await _toolService.AddToolServersToAgentAsync(kernel, UserAuthorization, handler, turnContext);`,
     });
@@ -290,7 +309,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (.NET)', () => {
   test('SK 3.x with per-turn RemoveToolServersAsync → ok', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Semantic Kernel'),
-      'MyAgent.csproj': csproj(SK, '3.0.0-preview.3'),
+      'MyAgent.csproj': csproj(SK, '3.0.0'),
       'Agent.cs': `var kernel = _kernel.Clone();\nawait _toolService.AddToolServersToAgentAsync(kernel, UserAuthorization, handler, turnContext);\ntry { } finally { await _toolService.RemoveToolServersAsync(kernel); }`,
     });
     assert.equal(r.ok, true, r.reason);
@@ -306,7 +325,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Node.js)', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('NodeJS', 'OpenAI'),
       'package.json': nodePkg(OPENAI, '^2.0.0'),
-      'node_modules/@microsoft/agents-a365-tooling-extensions-openai/package.json': JSON.stringify({ version: '3.0.0-preview.3' }),
+      'node_modules/@microsoft/agents-a365-tooling-extensions-openai/package.json': JSON.stringify({ version: '3.0.0' }),
       'src/client.ts': wiring(OPENAI),
     });
     assert.equal(r.ok, false);
@@ -316,8 +335,18 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Node.js)', () => {
   test('OpenAI 3.x with closeToolServers → ok', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('NodeJS', 'OpenAI'),
-      'package.json': nodePkg(OPENAI, '^3.0.0-preview.3'),
+      'package.json': nodePkg(OPENAI, '^3.0.0'),
       'src/client.ts': `${wiring(OPENAI)}\nasync close() { await toolService.closeToolServers(this.agent); }`,
+    });
+    assert.equal(r.ok, true, r.reason);
+  });
+
+  test('OpenAI preview.1 does not have closeToolServers; prefer the installed package', () => {
+    const r = run({
+      '.a365-workspace-detection.local.json': cacheFor('NodeJS', 'OpenAI'),
+      'package.json': nodePkg(OPENAI, '^3.0.0'),
+      'node_modules/@microsoft/agents-a365-tooling-extensions-openai/package.json': JSON.stringify({ version: '3.0.0-preview.1' }),
+      'src/client.ts': wiring(OPENAI),
     });
     assert.equal(r.ok, true, r.reason);
   });
@@ -325,7 +354,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Node.js)', () => {
   test('Claude 3.x without closeToolServers → ok (the Claude extension has none)', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('NodeJS', 'Claude'),
-      'package.json': nodePkg(CLAUDE, '^3.0.0-preview.3'),
+      'package.json': nodePkg(CLAUDE, '^3.0.0'),
       'src/client.ts': wiring(CLAUDE),
     });
     assert.equal(r.ok, true, r.reason);
@@ -340,7 +369,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Python)', () => {
   test('OpenAI 3.x without cleanup_all_servers → reports it', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('Python', 'OpenAI'),
-      'requirements.txt': `microsoft-agents-a365-tooling>=3.0.0.dev5\n${OPENAI}>=3.0.0.dev5\n`,
+      'requirements.txt': `microsoft-agents-a365-tooling>=3.0.0\n${OPENAI}>=3.0.0\n`,
       'agent.py': `self.agent = await self.tool_service.add_tool_servers_to_agent(agent=self.agent, auth=auth, auth_handler_name=h, context=context)`,
     });
     assert.equal(r.ok, false);
@@ -350,7 +379,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Python)', () => {
   test('OpenAI 3.x with per-turn service and cleanup_all_servers → ok', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('Python', 'OpenAI'),
-      'requirements.txt': `microsoft-agents-a365-tooling>=3.0.0.dev5\n${OPENAI}>=3.0.0.dev5\n`,
+      'requirements.txt': `microsoft-agents-a365-tooling>=3.0.0\n${OPENAI}>=3.0.0\n`,
       'agent.py': `tool_service = McpToolRegistrationService()\ntry:\n    turn_agent = await tool_service.add_tool_servers_to_agent(agent=self.agent, auth=auth, auth_handler_name=h, context=context)\nfinally:\n    await tool_service.cleanup_all_servers()`,
     });
     assert.equal(r.ok, true, r.reason);
@@ -359,18 +388,36 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Python)', () => {
   test('Agent Framework 3.x keeping mcp_servers_initialized → reports one-time setup', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('Python', 'Agent Framework'),
-      'pyproject.toml': `[project]\ndependencies = ["${AF} >= 3.0.0.dev5"]\n`,
+      'pyproject.toml': `[project]\ndependencies = ["${AF} >= 3.0.0"]\n`,
       'agent.py': `self.mcp_servers_initialized = False\nagent = await tool_service.add_tool_servers_to_agent(chat_client=c, agent_instructions=i, initial_tools=[], auth=a, auth_handler_name=h, turn_context=t)\nawait tool_service.cleanup()`,
     });
     assert.equal(r.ok, false);
     assert.match(r.reason, /mcp_servers_initialized/);
   });
 
+  test('Agent Framework template comment is not a one-time registration flag', () => {
+    const r = run({
+      '.a365-workspace-detection.local.json': cacheFor('Python', 'Agent Framework'),
+      'requirements.txt': `${AF}>=3.0.0`,
+      'agent.py': `# No tool service and no mcp_servers_initialized flag here — both are per turn.\nagent = await svc.add_tool_servers_to_agent(...)\nawait svc.cleanup()`,
+    });
+    assert.equal(r.ok, true, r.reason);
+  });
+
+  test('OpenAI Python dev build does not trigger stable lifecycle checks', () => {
+    const r = run({
+      '.a365-workspace-detection.local.json': cacheFor('Python', 'OpenAI'),
+      'requirements.txt': `${OPENAI}>=3.0.0.dev1`,
+      'agent.py': `agent = await svc.add_tool_servers_to_agent(...)`,
+    });
+    assert.equal(r.ok, true, r.reason);
+  });
+
   test('Google ADK 3.x from .venv dist-info, unpinned requirements, no cleanup → reports it', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('Python', 'Google ADK'),
       'requirements.txt': `microsoft-agents-a365-tooling\n${ADK}\n`,
-      '.venv/Lib/site-packages/microsoft_agents_a365_tooling_extensions_googleadk-3.0.0.dev5.dist-info/METADATA': 'Name: x',
+      '.venv/Lib/site-packages/microsoft_agents_a365_tooling_extensions_googleadk-3.0.0.dist-info/METADATA': 'Name: x',
       'agent.py': `await tool_service.add_tool_servers_to_agent(agent=agent, auth=a, auth_handler_name=h, context=t)`,
     });
     assert.equal(r.ok, false);
@@ -380,7 +427,7 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Python)', () => {
   test('Google ADK Path B (local DIY scaffold) on 3.x → ok', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('Python', 'Google ADK'),
-      'requirements.txt': `microsoft-agents-a365-tooling>=3.0.0.dev5\n${ADK}>=3.0.0.dev5\n`,
+      'requirements.txt': `microsoft-agents-a365-tooling>=3.0.0\n${ADK}>=3.0.0\n`,
       'mcp_tool_registration_service.py': 'class McpToolRegistrationService: ...',
       'agent.py': `await tool_service.add_tool_servers_to_agent(agent=agent, agentic_app_id=app_id, auth=a, auth_handler_name=h, context=t)`,
     });

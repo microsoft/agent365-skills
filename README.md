@@ -225,12 +225,11 @@ to show the MCP server catalog, adds selected servers via `a365 develop add-mcp-
 (which updates `ToolingManifest.json`), wires `McpToolRegistrationService` in the agent code,
 and guides the permissions handoff to your Global Administrator. Supports .NET, Node.js, and Python.
 
-The generated wiring depends on the Agent 365 SDK version your project resolves. On **3.x** (preview),
+The generated wiring depends on the Agent 365 SDK version your project resolves. On **stable 3.x**,
 MCP tools are created for each turn and their connections are closed when the turn ends
 (`GetMcpToolSetAsync` / `RemoveToolServersAsync` in .NET, `closeToolServers` in Node.js, a per-turn
-service with its cleanup method in Python). On **2.x** (the current stable release), the skill keeps the
-2.x pattern and recommends upgrading, because 2.x leaves each turn's MCP connections open. Re-run the
-skill after upgrading to switch to the per-turn pattern.
+service with its cleanup method in Python). On **2.x**, the skill uses the earlier APIs. A 3.x preview
+may lack the cleanup methods; the skill leaves preview wiring unchanged. Re-run after upgrading to stable 3.x.
 
 Available tools: Mail, Calendar, Teams, SharePoint, OneDrive, Word, User, Copilot, Dataverse/Dynamics 365.
 

@@ -16,9 +16,9 @@
  * If the cache is missing or the stack is unrecognized, falls back to a loose
  * language-only check (no regression vs the earlier framework-blind validator).
  *
- * When the project resolves Agent 365 tooling SDK 3.x (the per-turn MCP lifecycle
+ * When the project resolves stable Agent 365 tooling SDK 3.x (the per-turn MCP lifecycle
  * release), the wiring must also close each turn's MCP connections — see
- * add-workiq-tools/SKILL.md § 4.0. 2.x and unknown versions keep the earlier checks.
+ * add-workiq-tools/SKILL.md § 4.0. Earlier, prerelease and unknown versions keep the earlier checks.
  *
  * Exit codes:
  *   0  → ok: true  (session may end)
@@ -56,25 +56,21 @@ function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Leading integer of a version or range: "3.0.0-preview.3", "^3.0.0", ">=3.0.0.dev5", "3.*" → 3.
-function majorOf(versionSpec) {
-  const m = String(versionSpec || '').match(/^\s*[\^~>=v\s]*(\d+)/);
-  return m ? parseInt(m[1], 10) : null;
+// Preview and Python dev builds can predate the lifecycle APIs. Only enforce the stable contract.
+function requiresLifecycle(versionSpec) {
+  const m = String(versionSpec || '').match(/^\s*[\^~>=v\s]*(\d+)(?:\.(?:\d+|\*))*([^\s,;]*)/i);
+  return m ? Number(m[1]) >= 3 && !/^(?:-|\.?(?:dev|a|b|rc|pre))/i.test(m[2]) : null;
 }
 
-// ── Tooling SDK major version (installed first, then declared) ───────────────
-// Each lookup takes the package names to try in order (extension first, then core)
-// and returns the first major it can determine, or null when unknown.
-
-function dotnetToolingMajor(csprojFiles, allFiles, packages) {
+function dotnetRequiresLifecycle(csprojFiles, allFiles, packages) {
   const propsFiles = filterByName(allFiles, 'Directory.Packages.props');
   for (const pkg of packages) {
     const p = escapeRegex(pkg);
     // Installed: obj/project.assets.json next to each project (obj/ isn't scanned).
     for (const csproj of csprojFiles) {
       const assets = readText(path.join(path.dirname(csproj), 'obj', 'project.assets.json'));
-      const m = assets.match(new RegExp(`"${p}/(\\d+)[^"]*"`, 'i'));
-      if (m) return parseInt(m[1], 10);
+      const m = assets.match(new RegExp(`"${p}/(\\d+[^"]*)"`, 'i'));
+      if (m) return requiresLifecycle(m[1]);
     }
     // Declared: <PackageReference Include="pkg" Version="x" /> (or a <Version> child),
     // or <PackageVersion Include="pkg" Version="x" /> under central package management.
@@ -84,36 +80,36 @@ function dotnetToolingMajor(csprojFiles, allFiles, packages) {
     for (const f of [...csprojFiles, ...propsFiles]) {
       for (const el of readText(f).match(element) || []) {
         const v = el.match(/\b(?:VersionOverride|Version)="([^"]+)"/i) || el.match(/<Version>([^<]+)<\/Version>/i);
-        const major = v ? majorOf(v[1]) : null;
-        if (major !== null) return major;
+        const required = v ? requiresLifecycle(v[1]) : null;
+        if (required !== null) return required;
       }
     }
   }
   return null;
 }
 
-function nodeToolingMajor(pkgJsonFiles, packages) {
+function nodeRequiresLifecycle(pkgJsonFiles, packages) {
   for (const pkg of packages) {
     for (const pj of pkgJsonFiles) {
       const installed = path.join(path.dirname(pj), 'node_modules', ...pkg.split('/'), 'package.json');
       try {
-        const major = majorOf(JSON.parse(fs.readFileSync(installed, 'utf8')).version);
-        if (major !== null) return major;
+        const required = requiresLifecycle(JSON.parse(fs.readFileSync(installed, 'utf8')).version);
+        if (required !== null) return required;
       } catch { /* not installed here */ }
     }
     for (const pj of pkgJsonFiles) {
       try {
         const json = JSON.parse(fs.readFileSync(pj, 'utf8'));
         const range = (json.dependencies || {})[pkg] ?? (json.devDependencies || {})[pkg];
-        const major = majorOf(range);
-        if (major !== null) return major;
+        const required = requiresLifecycle(range);
+        if (required !== null) return required;
       } catch { /* unreadable package.json */ }
     }
   }
   return null;
 }
 
-function pythonToolingMajor(reqFiles, packages) {
+function pythonRequiresLifecycle(reqFiles, packages) {
   const venvSitePackages = [];
   for (const venv of ['.venv', 'venv', 'env']) {
     venvSitePackages.push(path.join(cwd, venv, 'Lib', 'site-packages'));
@@ -125,22 +121,22 @@ function pythonToolingMajor(reqFiles, packages) {
   }
   for (const pkg of packages) {
     // Installed: <name>-<version>.dist-info in a project virtualenv.
-    const distInfo = new RegExp(`^${pkg.replace(/-/g, '_')}-(\\d+)[^-]*\\.dist-info$`, 'i');
+    const distInfo = new RegExp(`^${pkg.replace(/-/g, '_')}-(\\d+[^-]*)\\.dist-info$`, 'i');
     for (const dir of venvSitePackages) {
       let entries = [];
       try { entries = fs.readdirSync(dir); } catch { continue; }
       for (const entry of entries) {
         const m = entry.match(distInfo);
-        if (m) return parseInt(m[1], 10);
+        if (m) return requiresLifecycle(m[1]);
       }
     }
     // Declared: "<name> >= 3.0.0.dev5" in requirements.txt / pyproject.toml. A specifier that
     // starts with an upper bound only (<, <=, !=) says nothing about the minimum, so it's skipped.
     const spec = new RegExp(
-      `${pkg.replace(/-/g, '[-_.]')}\\s*(?:\\[[^\\]]*\\])?\\s*(?:===|==|>=|~=|>)\\s*v?(\\d+)`, 'i');
+      `${pkg.replace(/-/g, '[-_.]')}\\s*(?:\\[[^\\]]*\\])?\\s*(?:===|==|>=|~=|>)\\s*v?(\\d+[\\w.*+-]*)`, 'i');
     for (const f of reqFiles) {
       const m = readText(f).match(spec);
-      if (m) return parseInt(m[1], 10);
+      if (m) return requiresLifecycle(m[1]);
     }
   }
   return null;
@@ -253,6 +249,21 @@ if (hasLanguageProject && !fs.existsSync(path.join(cwd, '.a365-workspace-detecti
 
 // ── Check 2: Agent code wiring — framework-scoped when cache present ────────
 
+function hasUndisposedToolSet(file) {
+  const code = readText(file).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+  for (const call of code.matchAll(/\bGetMcpToolSetAsync\s*\(/g)) {
+    const start = Math.max(...[';', '{', '}'].map(c => code.lastIndexOf(c, call.index))) + 1;
+    const prefix = code.slice(start, call.index);
+    if (/\bawait\s+using\s*(?:\(\s*)?(?:(?:var|[\w.]+\??)\s+\w+\s*=\s*)?await\s+(?:[\w.]+\s*\.\s*)?$/.test(prefix)) continue;
+    const assignment = prefix.match(/\b(\w+)\s*=\s*await\b[^;=]*$/);
+    if (!assignment) return true;
+    const variable = escapeRegex(assignment[1]);
+    const disposal = new RegExp(`\\b(?:await\\s+${variable}\\s*\\??\\.\\s*DisposeAsync\\s*\\(|await\\s+using\\s*\\(\\s*${variable}\\s*\\))`);
+    if (!disposal.test(code.slice(call.index))) return true;
+  }
+  return false;
+}
+
 function checkDotnet() {
   const csFiles = filterByName(allFiles, '.cs');
   let expectedSymbols;
@@ -286,8 +297,7 @@ function checkDotnet() {
   }
 
   // 3.x per-turn MCP lifecycle (add-workiq-tools/SKILL.md § 4.0). Foundry needs no extra call.
-  const major = dotnetToolingMajor(csprojFiles, allFiles, [expectedPackage, 'Microsoft.Agents.A365.Tooling']);
-  if (major === null || major < 3 || agentStack === 'azureaifoundry') return;
+  if (!dotnetRequiresLifecycle(csprojFiles, allFiles, [expectedPackage, 'Microsoft.Agents.A365.Tooling']) || agentStack === 'azureaifoundry') return;
   if (agentStack === 'semantickernel') {
     if (anyFileContains(csFiles, 'AddToolServersToAgentAsync') && !anyFileContains(csFiles, 'RemoveToolServersAsync')) {
       issues.push('.NET Semantic Kernel (tooling SDK 3.x): AddToolServersToAgentAsync is wired but no .cs file calls RemoveToolServersAsync — register the MCP tools on a per-turn Kernel.Clone() and call await _toolService.RemoveToolServersAsync(kernel) in finally when the turn ends (dotnet-workiq.md § "Semantic Kernel, 3.x — per-turn kernel")');
@@ -300,7 +310,7 @@ function checkDotnet() {
     if (loadsTools) {
       issues.push('.NET Agent Framework (tooling SDK 3.x): MCP tools are loaded with GetMcpToolsAsync / AddToolServersToAgent, which never dispose their MCP clients — load them for each turn with await using var mcpTools = await _toolService.GetMcpToolSetAsync(...) in OnMessageAsync (dotnet-workiq.md § "Agent Framework (3.x — per-turn tool set)")');
     }
-  } else if (!toolSetFiles.some(f => /\bawait\s+using\b/.test(readText(f)) || readText(f).includes('DisposeAsync'))) {
+  } else if (toolSetFiles.some(hasUndisposedToolSet)) {
     issues.push('.NET Agent Framework (tooling SDK 3.x): GetMcpToolSetAsync is called but the McpToolSet is never disposed — use await using var mcpTools = await _toolService.GetMcpToolSetAsync(...) (or DisposeAsync() in finally) so the turn\'s MCP connections close when it ends');
   }
 }
@@ -346,8 +356,7 @@ function checkNodejs() {
   // 3.x per-turn MCP lifecycle (add-workiq-tools/SKILL.md § 4.0). The Claude extension has no
   // closeToolServers — it closes the connection it lists tools with before returning.
   if (agentStack !== 'openai' && agentStack !== 'langchain') return;
-  const major = nodeToolingMajor(pkgJsonFiles, [extensionImport, '@microsoft/agents-a365-tooling']);
-  if (major === null || major < 3) return;
+  if (!nodeRequiresLifecycle(pkgJsonFiles, [extensionImport, '@microsoft/agents-a365-tooling'])) return;
   if (anyFileContains(tsFiles, 'addToolServersToAgent') && !anyFileContains(tsFiles, 'closeToolServers')) {
     issues.push(`${stackLabel} (tooling SDK 3.x): addToolServersToAgent is wired but no TS/JS file calls closeToolServers — build the agent for each turn, give the Client a close() that calls toolService.closeToolServers(agent), and call await client.close() in finally in every handler that calls getClient (nodejs-workiq.md § "${agentStack === 'openai' ? 'OpenAI Agents SDK' : 'LangChain'} — Wiring (3.x — per-turn lifecycle)")`);
   }
@@ -427,12 +436,11 @@ function checkPython() {
   // Google ADK Path B copies the sample's own mcp_tool_registration_service.py, which keeps
   // the sample's lifecycle — the 3.x gate applies to the PyPI extension only.
   if (agentStack === 'googleadk' && filterByName(pyFiles, 'mcp_tool_registration_service.py').length > 0) return;
-  const major = pythonToolingMajor(reqFiles, [expectedPackage, 'microsoft-agents-a365-tooling']);
-  if (major === null || major < 3) return;
+  if (!pythonRequiresLifecycle(reqFiles, [expectedPackage, 'microsoft-agents-a365-tooling'])) return;
   if (!anyFileMatches(pyFiles, cleanup.regex)) {
     issues.push(`${stackLabel} (tooling SDK 3.x): add_tool_servers_to_agent is wired but no .py file calls ${cleanup.name} — create McpToolRegistrationService() for each turn and await tool_service.${cleanup.name} in finally when the turn ends (python-workiq.md § "SDK version gate")`);
   }
-  if (agentStack === 'agentframework' && anyFileContains(pyFiles, 'mcp_servers_initialized')) {
+  if (agentStack === 'agentframework' && anyFileMatches(pyFiles, /^\s*(?:self\.)?mcp_servers_initialized\s*(?::[^#=\n]+)?=(?!=)/m)) {
     issues.push(`${stackLabel} (tooling SDK 3.x): mcp_servers_initialized means MCP tools are set up once and reused across turns and users — set them up for every turn on a per-turn service and remove the flag (python-workiq.md § "Python Agent Framework — Wiring (3.x — per-turn lifecycle)")`);
   }
 }

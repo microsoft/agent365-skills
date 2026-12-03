@@ -87,8 +87,7 @@ Run `a365 develop list-available` for the live catalog — these are capability 
 | `@microsoft/agents-a365-tooling-extensions-openai` | OpenAI Agents SDK adapter — `addToolServersToAgent` **mutates `agent.mcpServers` in place**; return ignored. 3.x adds `closeToolServers(agent)` | `npm install @microsoft/agents-a365-tooling-extensions-openai` |
 | `@microsoft/agents-a365-tooling-extensions-claude` | Claude SDK adapter — `addToolServersToAgent` first param is `Options` from `@anthropic-ai/claude-agent-sdk`; **mutates `agentOptions.allowedTools` and `.mcpServers`**, returns `Promise<void>`. No `closeToolServers` | `npm install @microsoft/agents-a365-tooling-extensions-claude` |
 
-`npm install <package>` resolves the `latest` dist-tag (2.x until 3.0.0 is GA). 3.x previews are on
-`next`: `npm install <package>@next`. Keep every `@microsoft/agents-a365-*` package on the same major.
+Use the stable `latest` dist-tag. Keep every `@microsoft/agents-a365-*` package on the same major.
 
 > **Return-value semantics differ per framework.**
 > - **LangChain** returns a NEW agent (tools are immutable on `createAgent`). Caller **must** reassign: `agentWithTools = await toolService.addToolServersToAgent(...)`. Ignoring the return = no tools attached.
@@ -147,6 +146,7 @@ export async function getClient(
   authorization: Authorization,
   authHandlerName: string,
   turnContext: TurnContext,
+  displayName = 'unknown',
 ): Promise<Client> {
   // Build the agent for this turn only — never reuse an agent across turns.
   const personalizedAgent = createAgent({ model, name: agentName, systemPrompt: `...${displayName}...` });
@@ -222,6 +222,7 @@ export async function getClient(
   authorization: Authorization,
   authHandlerName: string,
   turnContext: TurnContext,
+  displayName = 'unknown',
 ): Promise<Client> {
   // Build the personalized agent without tools
   const personalizedAgent = createAgent({ model, name: agentName, systemPrompt: `...${displayName}...` });
@@ -402,6 +403,7 @@ export async function getClient(
   authorization: Authorization,
   authHandlerName: string,
   turnContext: TurnContext,
+  displayName = 'unknown',
 ): Promise<Client> {
   // Build the agent for this turn only — never reuse an agent across turns.
   const agent = new Agent({
@@ -466,6 +468,7 @@ export async function getClient(
   authorization: Authorization,
   authHandlerName: string,
   turnContext: TurnContext,
+  displayName = 'unknown',
 ): Promise<Client> {
   const agent = new Agent({
     name: 'OpenAI Agent',
@@ -506,8 +509,8 @@ lists each server's tools, then ends the MCP session and closes the connection b
 and the Claude Agent SDK connects to the servers itself during the query. In 3.x each call first
 removes the servers and `allowedTools` entries an earlier call added to the same options. Use the
 same wiring for 2.x and 3.x, with these rules:
-- Build the options for each turn inside `getClient` (as below), or copy a module-level base with
-  `{ ...baseOptions }` before registering. Use them for that turn only.
+- Build fresh options inside `getClient` (as below). If starting from an **unregistered** base,
+  also copy both mutable collections: `{ ...baseOptions, allowedTools: [...(baseOptions.allowedTools ?? [])], mcpServers: { ...baseOptions.mcpServers } }`.
 - Don't share one options object between turns that run at the same time.
 - Don't build a turn's options by deep-copying options that were already registered on
   (`structuredClone()`, a JSON round trip): the copies look like entries you added yourself and are
@@ -537,6 +540,7 @@ export async function getClient(
   authorization: Authorization,
   authHandlerName: string,
   turnContext: TurnContext,
+  displayName = 'unknown',
 ): Promise<Client> {
   const agentOptions: Options = {
     systemPrompt: `...${displayName}...`,
@@ -657,6 +661,6 @@ All WorkIQ servers use **delegated** scopes — they require an OBO token (signe
 | 403 at runtime | GA needs to run `a365 setup permissions mcp` with the updated `ToolingManifest.json` |
 | `Cannot find module '@microsoft/agents-a365-tooling-extensions-langchain'` | Run `npm install @microsoft/agents-a365-tooling-extensions-langchain` |
 | `Cannot find module '@microsoft/agents-a365-tooling'` | Run `npm install @microsoft/agents-a365-tooling` |
-| `Property 'closeToolServers' does not exist on type 'McpToolRegistrationService'` | The project resolves 2.x of the extension. Use the 2.x section, or upgrade every `@microsoft/agents-a365-*` package to 3.x (`npm install <package>@next`) |
+| `Property 'closeToolServers' does not exist on type 'McpToolRegistrationService'` | Check the installed extension version. For 2.x use the 2.x section. Do not generate the 3.x pattern from an early preview; use stable 3.x when available. |
 | MCP sessions / connections pile up on the MCP server over time | 2.x: expected — upgrade to 3.x. 3.x: a handler that calls `getClient(...)` doesn't call `client.close()` in `finally` |
-| `Failed to read MCP servers from endpoint: UNKNOWN rawServers.map is not a function` | `@microsoft/agents-a365-tooling@~1.0.0` doesn't unwrap the WorkIQ gateway envelope `{ mcpServers: [...] }` (fixed in [PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2)). Upgrade every `@microsoft/agents-a365-*` package to the current stable release (2.x): `npm install @microsoft/agents-a365-tooling@latest @microsoft/agents-a365-runtime@latest <extension package>@latest`. Verify with `npm ls @microsoft/agents-a365-tooling`. |
+| `Failed to read MCP servers from endpoint: UNKNOWN rawServers.map is not a function` | `@microsoft/agents-a365-tooling@~1.0.0` doesn't unwrap the WorkIQ gateway envelope `{ mcpServers: [...] }` (fixed in [PR #255](https://github.com/microsoft/Agent365-nodejs/commit/a9c03f2)). Upgrade the A365 packages together to a common stable release (2.0.0 or later). Verify with `npm ls @microsoft/agents-a365-tooling`. |

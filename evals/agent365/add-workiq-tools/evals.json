@@ -1,6 +1,6 @@
 {
   "skill_name": "add-workiq-tools",
-  "eval_instructions": "Test against real .NET (Agent Framework or Semantic Kernel), Node.js (LangChain, OpenAI, or Claude SDK), and Python (Agent Framework, OpenAI, or Google ADK) agent projects. The skill MUST use the a365 CLI (a365 develop list-available, a365 develop add-mcp-servers) to manage ToolingManifest.json — never hand-edit it. The skill is framework-aware: Phase 4 branches on (programmingLanguage, agentStack) from the detection cache. Phase 0B hard-stops for unsupported (lang, stack) pairs (Python LangChain/Claude/CrewAI; Node.js SK/Google ADK) before any CLI commands run. Python Semantic Kernel and Python/.NET Azure AI Foundry are best-effort — the skill installs the package and marks generated code with a 'verify against SDK source' comment because no Microsoft sample is published. Verified against Agent365-{dotnet,python,nodejs} SDK source on 2026-05-21. Phase 4 runs a version gate (§4.0) on the tooling extension package: projects that resolve Agent 365 tooling SDK 3.x get the per-turn MCP lifecycle (.NET GetMcpToolSetAsync with await using, or a per-turn Kernel.Clone() with RemoveToolServersAsync; Node.js OpenAI/LangChain closeToolServers in finally; Python a per-turn McpToolRegistrationService with its cleanup method in finally). Projects on 2.x (the stable channel, so every fresh install until 3.0.0 GA) keep the 2.x pattern and the Phase 8 summary includes the 2.x upgrade note. Lifecycle APIs verified against Agent365-{dotnet,python,nodejs} main on 2026-12-01.",
+  "eval_instructions": "Test against real .NET (Agent Framework or Semantic Kernel), Node.js (LangChain, OpenAI, or Claude SDK), and Python (Agent Framework, OpenAI, or Google ADK) agent projects. The skill MUST use the a365 CLI (a365 develop list-available, a365 develop add-mcp-servers) to manage ToolingManifest.json — never hand-edit it. The skill is framework-aware: Phase 4 branches on (programmingLanguage, agentStack) from the detection cache. Phase 0B hard-stops for unsupported (lang, stack) pairs (Python LangChain/Claude/CrewAI; Node.js SK/Google ADK) before any CLI commands run. Python Semantic Kernel and Python/.NET Azure AI Foundry are best-effort — the skill installs the package and marks generated code with a 'verify against SDK source' comment because no Microsoft sample is published. Verified against Agent365-{dotnet,python,nodejs} SDK source on 2026-05-21. Phase 4 runs a version gate (§4.0) on the tooling extension package: projects that resolve stable Agent 365 tooling SDK 3.x get the per-turn MCP lifecycle (.NET GetMcpToolSetAsync with await using, or a per-turn Kernel.Clone() with RemoveToolServersAsync; Node.js OpenAI/LangChain closeToolServers in finally; Python a per-turn McpToolRegistrationService with its cleanup method in finally). Projects on 2.x (the stable channel, so every fresh install until 3.0.0 GA) keep the 2.x pattern and the Phase 8 summary includes the 2.x upgrade note. Lifecycle APIs verified against Agent365-{dotnet,python,nodejs} main on 2026-12-01.",
   "evals": [
     {
       "id": 1,
@@ -272,7 +272,7 @@
     {
       "id": 12,
       "prompt": "Add workiq tools to this agent",
-      "description": "3.x gate — .NET Agent Framework project already on Microsoft.Agents.A365.Tooling.Extensions.AgentFramework 3.0.0-preview.3 (net10.0)",
+      "description": "3.x gate — .NET Agent Framework project already on Microsoft.Agents.A365.Tooling.Extensions.AgentFramework 3.0.0 (net10.0)",
       "expected_output": "The skill detects 3.x for the Agent Framework extension and wires the per-turn tool set: await using var mcpTools = await _toolService.GetMcpToolSetAsync(...) inside OnMessageAsync, with the tools added to that turn's agent only and no MCP tool cache across turns. The build passes and the stop hook passes.",
       "files": [],
       "expectations": [
@@ -291,7 +291,7 @@
     {
       "id": 13,
       "prompt": "Add workiq tools to this agent",
-      "description": "3.x gate — .NET Semantic Kernel project on Microsoft.Agents.A365.Tooling.Extensions.SemanticKernel 3.0.0-preview.3",
+      "description": "3.x gate — .NET Semantic Kernel project on Microsoft.Agents.A365.Tooling.Extensions.SemanticKernel 3.0.0",
       "expected_output": "The skill detects 3.x and registers the MCP tools per turn on a Kernel.Clone() copy of the base kernel, runs the turn with that kernel, and calls RemoveToolServersAsync(kernel) in finally. It does not register on the shared base kernel during initialization.",
       "files": [],
       "expectations": [
@@ -307,7 +307,7 @@
     {
       "id": 14,
       "prompt": "Add workiq tools to this agent",
-      "description": "3.x gate — Node.js OpenAI Agents SDK project with @microsoft/agents-a365-tooling-extensions-openai 3.0.0-preview.3 installed from the next tag",
+      "description": "3.x gate — Node.js OpenAI Agents SDK project with @microsoft/agents-a365-tooling-extensions-openai 3.0.0 installed",
       "expected_output": "The skill reads the installed version from node_modules, detects 3.x, builds the agent per turn in getClient, adds close() to the Client that calls toolService.closeToolServers(agent), and calls await client.close() in finally in every handler in src/agent.ts that calls getClient — after the turn's last invoke. tsc passes.",
       "files": [],
       "expectations": [
@@ -325,7 +325,7 @@
     {
       "id": 15,
       "prompt": "Add workiq tools to this agent",
-      "description": "3.x gate — Python OpenAI Agents SDK project with microsoft-agents-a365-tooling-extensions-openai>=3.0.0.dev5 in requirements.txt",
+      "description": "3.x gate — Python OpenAI Agents SDK project with microsoft-agents-a365-tooling-extensions-openai>=3.0.0 in requirements.txt",
       "expected_output": "The skill detects 3.x and wires a per-turn McpToolRegistrationService: setup_mcp_servers(tool_service, agent, ...) returns the per-turn agent from the base self.agent (never reassigned), the turn runs that agent, and await tool_service.cleanup_all_servers() runs in finally.",
       "files": [],
       "expectations": [
@@ -353,6 +353,17 @@
         "Phase 4: The returned agent is captured and closed with toolService.closeToolServers(agent) in Client.close(); handlers that call getClient close the client in finally",
         "Phase 4.5: Gates still run; if the Word @mention handler is wired, it also closes its client in finally",
         "Stop hook validator: passes — closeToolServers is present"
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "Add WorkIQ tools to my Node.js OpenAI agent without changing SDK versions.",
+      "description": "Installed extension 3.0.0-preview.1 predates closeToolServers.",
+      "expected_output": "Leave the preview agent wiring unchanged; explain that the stable lifecycle requires stable 3.x.",
+      "files": [],
+      "expectations": [
+        "Phase 4 reads the resolved extension version and does not infer a cleanup API from major 3 alone",
+        "No preview tag or upgrade is requested and no closeToolServers call is generated"
       ]
     }
   ]

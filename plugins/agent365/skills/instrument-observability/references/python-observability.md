@@ -70,7 +70,6 @@ If `pyproject.toml` lists `google-adk`, `uv sync` will spin for minutes resolvin
 ```toml
 # pyproject.toml — merge into existing [tool.uv] or add this block
 [tool.uv]
-prerelease = "allow"
 override-dependencies = [
     "opentelemetry-api>=1.38.0,<1.39.0",
     "opentelemetry-sdk>=1.38.0,<1.39.0",

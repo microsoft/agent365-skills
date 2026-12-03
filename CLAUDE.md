@@ -79,7 +79,7 @@ agent365-skills/
    non-empty `ToolingManifest.json` AND the framework's MCP wiring symbol
    (`addToolServersToAgent` / `GetMcpToolsAsync` / `GetMcpToolSetAsync` /
    `AddToolServersToAgentAsync` / `add_tool_servers_to_agent`) AND — on Agent 365 tooling
-   SDK 3.x — the per-turn MCP lifecycle symbol (`GetMcpToolSetAsync` /
+   SDK stable 3.x — the per-turn MCP lifecycle symbol (`GetMcpToolSetAsync` /
    `RemoveToolServersAsync` / `closeToolServers` / the Python cleanup method) AND — when
    `mcp_WordServer` + Node.js LangChain — the
    Word `@mention` wiring (`WpxComment` + `proactive` + `userKeyToConversationId`).
