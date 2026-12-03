@@ -257,6 +257,20 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (.NET)', () => {
     assert.equal(r.ok, true, r.reason);
   });
 
+  test('AF ignores a method declaration when checking tool-set disposal', () => {
+    const files = {
+      '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Agent Framework'),
+      'MyAgent.csproj': csproj(AF, '3.0.0'),
+      'ITurnTools.cs': `interface ITurnTools { Task<McpToolSet> GetMcpToolSetAsync(); }`,
+    };
+    const disposed = run({ ...files, 'Agent.cs': `await using var tools = await svc.GetMcpToolSetAsync();` });
+    assert.equal(disposed.ok, true, disposed.reason);
+
+    const oldWiring = run({ ...files, 'Agent.cs': `var tools = await svc.GetMcpToolsAsync();` });
+    assert.equal(oldWiring.ok, false);
+    assert.match(oldWiring.reason, /tools are loaded with GetMcpToolsAsync/);
+  });
+
   test('AF 3.x disposing an unrelated resource does not dispose the tool set', () => {
     const r = run({
       '.a365-workspace-detection.local.json': cacheFor('DotNet', 'Agent Framework'),

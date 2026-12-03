@@ -249,8 +249,13 @@ if (hasLanguageProject && !fs.existsSync(path.join(cwd, '.a365-workspace-detecti
 
 // ── Check 2: Agent code wiring — framework-scoped when cache present ────────
 
-function hasUndisposedToolSet(file) {
-  const code = readText(file).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+function toolSetCode(file) {
+  // An interface or implementation can declare this API without acquiring a tool set.
+  return readText(file).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+    .replace(/\b(?:Value)?Task\s*<\s*(?:[\w.:]+\.)?McpToolSet\s*\??\s*>\s*(?:[\w.:]+\.)?GetMcpToolSetAsync(?=\s*\()/g, ' ');
+}
+
+function hasUndisposedToolSet(code) {
   for (const call of code.matchAll(/\bGetMcpToolSetAsync\s*\(/g)) {
     const start = Math.max(...[';', '{', '}'].map(c => code.lastIndexOf(c, call.index))) + 1;
     const prefix = code.slice(start, call.index);
@@ -305,12 +310,13 @@ function checkDotnet() {
     return;
   }
   const loadsTools = anyFileContains(csFiles, 'GetMcpToolsAsync') || anyFileMatches(csFiles, /\bAddToolServersToAgent\s*\(/);
-  const toolSetFiles = csFiles.filter(f => fileContains(f, 'GetMcpToolSetAsync'));
-  if (toolSetFiles.length === 0) {
+  const toolSetCalls = csFiles.filter(f => fileContains(f, 'GetMcpToolSetAsync')).map(toolSetCode)
+    .filter(code => /\bGetMcpToolSetAsync\s*\(/.test(code));
+  if (toolSetCalls.length === 0) {
     if (loadsTools) {
       issues.push('.NET Agent Framework (tooling SDK 3.x): MCP tools are loaded with GetMcpToolsAsync / AddToolServersToAgent, which never dispose their MCP clients — load them for each turn with await using var mcpTools = await _toolService.GetMcpToolSetAsync(...) in OnMessageAsync (dotnet-workiq.md § "Agent Framework (3.x — per-turn tool set)")');
     }
-  } else if (toolSetFiles.some(hasUndisposedToolSet)) {
+  } else if (toolSetCalls.some(hasUndisposedToolSet)) {
     issues.push('.NET Agent Framework (tooling SDK 3.x): GetMcpToolSetAsync is called but the McpToolSet is never disposed — use await using var mcpTools = await _toolService.GetMcpToolSetAsync(...) (or DisposeAsync() in finally) so the turn\'s MCP connections close when it ends');
   }
 }
