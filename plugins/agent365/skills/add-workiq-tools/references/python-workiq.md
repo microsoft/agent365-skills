@@ -133,12 +133,13 @@ from microsoft_agents_a365.tooling.extensions.agentframework.services.mcp_tool_r
 ```python
 import os
 import logging
+from agent_framework import RawAgent
 
 logger = logging.getLogger(__name__)
 
 class MyAgent:
     def __init__(self):
-        # ...existing __init__: self.chat_client, self.AGENT_PROMPT...
+        # ...existing __init__: self.chat_client...
         # No tool service and no mcp_servers_initialized flag here — both are per turn.
         ...
 
@@ -173,15 +174,17 @@ class MyAgent:
         except Exception as e:
             logger.error("MCP setup error: %s", e)
             # Continue without MCP tools — never with another turn's agent.
-            return ChatAgent(chat_client=self.chat_client, instructions=instructions, tools=[])
+            return RawAgent(client=self.chat_client, instructions=instructions, tools=[])
 
     async def process_user_message(self, message, auth, auth_handler_name, context):
         # A365 WorkIQ — added by add-workiq-tools skill
         # MCP tools carry this caller's token, so they're created and closed per turn.
         tool_service = McpToolRegistrationService()
         try:
+            sender = getattr(context.activity, "from_property", None)
+            prompt = AGENT_PROMPT_TEMPLATE.format(user_name=_sanitize_display_name(getattr(sender, "name", None)))
             turn_agent = await self.setup_mcp_servers(
-                tool_service, auth, auth_handler_name, context, self.AGENT_PROMPT
+                tool_service, auth, auth_handler_name, context, prompt
             )
             result = await turn_agent.run(message)
             return self._extract_result(result)
@@ -194,8 +197,7 @@ Apply the same `tool_service = McpToolRegistrationService()` / `try` / `finally:
 tool_service.cleanup()` shape to every handler that runs the agent (for example
 `handle_agent_notification_activity`). If an earlier run generated the 2.x pattern below, remove
 `self.tool_service`, `self.mcp_servers_initialized` and the assignments to `self.agent` from
-`setup_mcp_servers`. `ChatAgent` is the agent class your code already imports from `agent_framework`
-— keep whatever bare-LLM fallback the project used.
+`setup_mcp_servers`. Keep the project's existing prompt construction and bare-LLM fallback; the example uses the fresh AI Teammate scaffold's prompt and `RawAgent`.
 
 ---
 

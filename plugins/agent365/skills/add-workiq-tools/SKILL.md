@@ -165,6 +165,8 @@ WorkIQ extension adapters are only published by Microsoft for a subset of framew
 
 **Python Semantic Kernel:** Stop here for new projects or v3 upgrades, before running the catalog CLI, changing the manifest, or installing packages. Tell the user: “The Python Semantic Kernel WorkIQ connector is retired from Agent 365 SDK v3. Earlier releases remain available. For v3, migrate the agent to Microsoft Agent Framework, then re-run this skill.” Do not swap frameworks or downgrade the SDK automatically. Only use §4.10 for an existing project staying on 2.x with both `microsoft-agents-a365-tooling` and `microsoft-agents-a365-tooling-extensions-semantickernel` already resolved to stable 2.x in its project environment. If the project has only a legacy lockfile, have the user restore it first; do not infer compatibility from an unbounded requirement.
 
+**Fresh Python Agent Framework host using `agent-framework-core` + `agent-framework-openai`, without an existing WorkIQ adapter:** Before changing the manifest, dry-run the project resolver with `microsoft-agents-a365-tooling-extensions-agentframework>=3,<4` and the project's other requirements. If no compatible stable release is available, leave the working host unchanged and report that WorkIQ must wait for stable v3 on this feed. Do not select a dev wheel or fall back to the 2.x connector's all-provider `agent-framework` dependency. Existing working 2.x registrations keep their version and wiring.
+
 For the ❌ rows, show this message (substitute the values and list the supported stacks for that language):
 
 ```
@@ -504,12 +506,7 @@ Tell the user verbatim: *"Microsoft publishes the `Microsoft.Agents.A365.Tooling
 
 ### §4.7 Python Agent Framework
 
-1. **Grep** `microsoft-agents-a365-tooling` in `requirements.txt` / `pyproject.toml`. If missing:
-   ```bash
-   pip3 install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-agentframework 2>/dev/null \
-     || pip install microsoft-agents-a365-tooling microsoft-agents-a365-tooling-extensions-agentframework
-   ```
-   **Edit** `requirements.txt` or `[project.dependencies]` in `pyproject.toml` to add both package names — `pip install` alone does NOT update either file, and the validator requires their presence.
+1. Check for both `microsoft-agents-a365-tooling` **and** `microsoft-agents-a365-tooling-extensions-agentframework`. Core alone does not install the adapter. Add missing requirements and sync with the project resolver. For a fresh split-provider host, use the stable `>=3,<4` adapter constraint verified in Phase 0B; resolve the other A365 packages on the same major. Preserve existing working pins.
 
    > Package suffix is **`agentframework`** (single word, no internal dash). `…-agent-framework` is not a valid PyPI name and will fail `pip install`.
 2. Run the **§4.0 version gate** on `microsoft-agents-a365-tooling-extensions-agentframework`.

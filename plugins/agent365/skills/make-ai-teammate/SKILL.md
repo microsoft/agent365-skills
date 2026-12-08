@@ -146,7 +146,7 @@ Load from cache:
 
 *DotNet:* **Glob** `**/*.cs` and **Grep** for `AddAgent<`, `AgentApplication`, `IChatClient`, `Microsoft.SemanticKernel`, or `WebApplication.CreateBuilder`. Store `Program.cs` and agent `.cs` files.
 
-*Python:* **Glob** `**/*.py` and **Grep** for `ChatAgent`, `AzureOpenAIChatClient`, `CloudAdapter` (or legacy `CloudAdapterAiohttp`), or `AgentInterface`.
+*Python:* **Glob** `**/*.py` and **Grep** for `RawAgent`, `OpenAIChatCompletionClient`, legacy `ChatAgent` / `AzureOpenAIChatClient`, `CloudAdapter` (or legacy `CloudAdapterAiohttp`), or `AgentInterface`.
 
 Store the main source file(s) as `existingFiles`.
 
@@ -194,7 +194,7 @@ Pick a framework and I'll clone the sample, then continue with the AI Teammate s
        https://github.com/microsoft/Agent365-Samples/tree/main/nodejs/openai/sample-agent
 
   Python
-    5. Agent Framework   — ChatAgent with AzureOpenAIChatClient
+    5. Agent Framework   — Agent Framework with an Azure OpenAI chat client
        https://github.com/microsoft/Agent365-Samples/tree/main/python/agent-framework/sample-agent
     6. Claude SDK        — ClaudeSDKClient with ClaudeAgentOptions
        https://github.com/microsoft/Agent365-Samples/tree/main/python/claude/sample-agent
@@ -818,10 +818,10 @@ Fix errors:
 
 ### Python
 ```bash
-uv sync
-# or: pip3 install -e . 2>/dev/null || pip install -e .
-python3 -c "import host_agent_server; import agent; print('imports OK')" 2>/dev/null || python -c "import host_agent_server; import agent; print('imports OK')"
+uv sync --no-install-project
+uv run --no-sync python -c "import host_agent_server; import agent; print('imports OK')"
 ```
+For `requirements.txt` projects, use the active project environment: `python -m pip install -r requirements.txt`, then run the same import check with `python`.
 Fix errors:
 - `ModuleNotFoundError` for `microsoft_agents_a365_*` → run `uv add <package>` or `pip install <package>`
 - `requires-python` mismatch → ensure Python 3.11+ is active

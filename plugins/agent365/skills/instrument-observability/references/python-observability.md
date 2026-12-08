@@ -611,9 +611,9 @@ class GenericAgentHost:
             logger.warning(f"Failed to acquire observability token: {e}")
 
     def _setup_handlers(self):
-        """Register activity handlers on the adapter."""
+        """Keep the existing application route and its configured auth handlers."""
 
-        @self._adapter.on_activity(ActivityTypes.message)
+        @self.agent_app.activity(ActivityTypes.message, auth_handlers=[AUTH_HANDLER_NAME] if AUTH_HANDLER_NAME else [])
         async def on_message(context, state):
             tenant_id = context.activity.recipient.tenant_id
             agent_id = context.activity.recipient.agentic_app_id
@@ -626,7 +626,7 @@ class GenericAgentHost:
             # AgentInterface call that make-ai-teammate generates:
             reply = await self._agent.process_user_message(
                 context.activity.text or "",
-                self._adapter.authorization,
+                self.agent_app.auth,
                 AUTH_HANDLER_NAME or None,
                 context,
             )
