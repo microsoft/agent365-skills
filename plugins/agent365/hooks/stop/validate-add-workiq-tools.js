@@ -16,6 +16,10 @@
  * If the cache is missing or the stack is unrecognized, falls back to a loose
  * language-only check (no regression vs the earlier framework-blind validator).
  *
+ * When the project resolves stable Agent 365 tooling SDK 3.x (the per-turn MCP lifecycle
+ * release), the wiring must also close each turn's MCP connections — see
+ * add-workiq-tools/SKILL.md § 4.0. Earlier, prerelease and unknown versions keep the earlier checks.
+ *
  * Exit codes:
  *   0  → ok: true  (session may end)
  *   1  → ok: false (session blocked, reason shown to user)
@@ -40,6 +44,116 @@ function normalizeLanguage(s) {
   return (s || '').toLowerCase();
 }
 
+function readText(filePath) {
+  try { return fs.readFileSync(filePath, 'utf8'); } catch { return ''; }
+}
+
+function anyFileMatches(files, regex) {
+  return files.some(f => regex.test(readText(f)));
+}
+
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Preview and Python dev builds can predate the lifecycle APIs. Only enforce the stable contract.
+function requiresLifecycle(versionSpec) {
+  const m = String(versionSpec || '').match(/^\s*[\^~>=v\s]*(\d+)(?:\.(?:\d+|\*))*([^\s,;]*)/i);
+  return m ? Number(m[1]) >= 3 && !/^(?:-|\.?(?:dev|a|b|rc|pre))/i.test(m[2]) : null;
+}
+
+function dotnetRequiresLifecycle(csprojFiles, allFiles, packages) {
+  const propsFiles = filterByName(allFiles, 'Directory.Packages.props');
+  for (const pkg of packages) {
+    const p = escapeRegex(pkg);
+    // Installed: obj/project.assets.json next to each project (obj/ isn't scanned).
+    for (const csproj of csprojFiles) {
+      const assets = readText(path.join(path.dirname(csproj), 'obj', 'project.assets.json'));
+      const m = assets.match(new RegExp(`"${p}/(\\d+[^"]*)"`, 'i'));
+      if (m) return requiresLifecycle(m[1]);
+    }
+    // Declared: <PackageReference Include="pkg" Version="x" /> (or a <Version> child),
+    // or <PackageVersion Include="pkg" Version="x" /> under central package management.
+    const element = new RegExp(
+      `<Package(?:Reference|Version)\\b[^>]*\\bInclude="${p}"[^>]*?(?:\\/>|>[\\s\\S]*?<\\/Package(?:Reference|Version)>)`,
+      'gi');
+    for (const f of [...csprojFiles, ...propsFiles]) {
+      for (const el of readText(f).match(element) || []) {
+        const v = el.match(/\b(?:VersionOverride|Version)="([^"]+)"/i) || el.match(/<Version>([^<]+)<\/Version>/i);
+        const required = v ? requiresLifecycle(v[1]) : null;
+        if (required !== null) return required;
+      }
+    }
+  }
+  return null;
+}
+
+function nodeRequiresLifecycle(pkgJsonFiles, packages) {
+  for (const pkg of packages) {
+    for (const pj of pkgJsonFiles) {
+      const installed = path.join(path.dirname(pj), 'node_modules', ...pkg.split('/'), 'package.json');
+      try {
+        const required = requiresLifecycle(JSON.parse(fs.readFileSync(installed, 'utf8')).version);
+        if (required !== null) return required;
+      } catch { /* not installed here */ }
+    }
+    for (const pj of pkgJsonFiles) {
+      try {
+        const json = JSON.parse(fs.readFileSync(pj, 'utf8'));
+        const range = (json.dependencies || {})[pkg] ?? (json.devDependencies || {})[pkg];
+        const required = requiresLifecycle(range);
+        if (required !== null) return required;
+      } catch { /* unreadable package.json */ }
+    }
+  }
+  return null;
+}
+
+function* pythonEnvironments() {
+  const venvSitePackages = [];
+  for (const venv of ['.venv', 'venv', 'env']) {
+    venvSitePackages.push(path.join(cwd, venv, 'Lib', 'site-packages'));
+    try {
+      for (const py of fs.readdirSync(path.join(cwd, venv, 'lib'))) {
+        venvSitePackages.push(path.join(cwd, venv, 'lib', py, 'site-packages'));
+      }
+    } catch { /* no POSIX venv layout */ }
+  }
+  for (const dir of venvSitePackages) {
+    let entries;
+    try { entries = fs.readdirSync(dir); } catch { continue; }
+    yield entries;
+  }
+}
+
+function installedPythonVersion(entries, pkg) {
+  const distInfo = new RegExp(`^${pkg.replace(/-/g, '_')}-(\\d+[^-]*)\\.dist-info$`, 'i');
+  for (const entry of entries) {
+    const m = entry.match(distInfo);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function pythonRequiresLifecycle(reqFiles, packages) {
+  const environments = [...pythonEnvironments()];
+  for (const pkg of packages) {
+    for (const entries of environments) {
+      const installed = installedPythonVersion(entries, pkg);
+      if (installed) return requiresLifecycle(installed);
+    }
+    // Declared: "<name> >= 3.0.0.dev5" in requirements.txt / pyproject.toml. A specifier that
+    // starts with an upper bound only (<, <=, !=) says nothing about the minimum, so it's skipped.
+    const spec = new RegExp(
+      `${pkg.replace(/-/g, '[-_.]')}\\s*(?:\\[[^\\]]*\\])?\\s*(?:===|==|>=|~=|>)\\s*v?(\\d+[\\w.*+-]*)`, 'i');
+    for (const f of reqFiles) {
+      const m = readText(f).match(spec);
+      if (m) return requiresLifecycle(m[1]);
+    }
+  }
+  return null;
+}
+
 const cwd  = process.cwd();
 const issues = [];
 
@@ -53,6 +167,7 @@ let cachedLanguage = '';
 // declined branch IS the valid completion state. add-workiq-tools/SKILL.md
 // Phase 4.5 "On No" writes this back to the detection cache.
 let wordMentionDeclined = false;
+let workiqPreflightOutcome;
 try {
   const cachePath = path.join(cwd, '.a365-workspace-detection.local.json');
   if (fs.existsSync(cachePath)) {
@@ -60,6 +175,7 @@ try {
     agentStack          = normalizeStack(cache.agentStack);
     cachedLanguage      = normalizeLanguage(cache.programmingLanguage);
     wordMentionDeclined = cache.wordMentionDeclined === true;
+    workiqPreflightOutcome = cache.workiqPreflightOutcome;
   }
 } catch {
   // Cache unreadable — fall through to loose detection
@@ -83,9 +199,23 @@ if (HARD_STOP_PAIRS.has(`${cachedLanguage}:${agentStack}`)) {
   process.exit(0);
 }
 
+if (cachedLanguage === 'python' && agentStack === 'semantickernel') {
+  const packages = ['microsoft-agents-a365-tooling', 'microsoft-agents-a365-tooling-extensions-semantickernel'];
+  const versions = [...pythonEnvironments()].map(entries => packages.map(pkg => installedPythonVersion(entries, pkg)))
+    .find(pair => pair.some(Boolean));
+  if (!versions?.every(v => /^2(?:\.\d+)+$/.test(v))) {
+    process.stdout.write(JSON.stringify({
+      ok: true,
+      note: 'No Python Semantic Kernel WorkIQ connector ships in v3. Migrate to Agent Framework; earlier releases remain available. No wiring expected.',
+    }));
+    process.exit(0);
+  }
+}
+
 // ── Check 1: ToolingManifest.json exists and contains a WorkIQ server ───────
 
 const manifestPath = path.join(cwd, 'ToolingManifest.json');
+let manifestAbsentOrEmpty = !fs.existsSync(manifestPath);
 let manifestHasWorkIQ = false;
 // Track mcp_WordServer specifically — gates the Phase 4.5 @mention enforcement
 // later in this validator. The exact catalog name is `mcp_WordServer`; we also
@@ -101,6 +231,7 @@ if (fs.existsSync(manifestPath)) {
     const entries  = Array.isArray(manifest)
                        ? manifest
                        : (manifest.mcpServers ?? manifest.servers ?? []);
+    manifestAbsentOrEmpty = Array.isArray(manifest.mcpServers ?? manifest.servers ?? manifest) && entries.length === 0;
     manifestHasWorkIQ = entries.some(entry => {
       const name = (entry.mcpServerName ?? entry.name ?? entry.uniqueName ?? '').toLowerCase();
       return name.includes('workiq') || name.includes('work_iq') || name.includes('mail') ||
@@ -135,6 +266,20 @@ const isDotnet = csprojFiles.length > 0;
 const isNodejs = !isDotnet && pkgJsonFiles.length > 0 && tsFiles.length > 0;
 const isPython = !isDotnet && !isNodejs && (pyFiles.length > 0 || reqFiles.length > 0);
 
+if (isPython && cachedLanguage === 'python' && agentStack === 'agentframework' &&
+    workiqPreflightOutcome === 'python-af-no-compatible-stable-v3' && manifestAbsentOrEmpty) {
+  const requirements = reqFiles.map(f => readText(f).replace(/#.*$/gm, '')).join('\n').toLowerCase().replace(/_/g, '-');
+  const adapter = 'microsoft-agents-a365-tooling-extensions-agentframework';
+  if (requirements.includes('agent-framework-core') && requirements.includes('agent-framework-openai') &&
+      !requirements.includes(adapter) && ![...pythonEnvironments()].some(env => installedPythonVersion(env, adapter)) &&
+      !anyFileMatches(pyFiles, /\b(?:add_tool_servers_to_agent|McpToolRegistrationService)\b/)) {
+    process.stdout.write(JSON.stringify({
+      ok: true, note: 'Phase 0B found no compatible stable v3 Python Agent Framework adapter. WorkIQ was not added.',
+    }));
+    process.exit(0);
+  }
+}
+
 // ── Detection cache must exist when a language project is detected ──────────
 // Phase 0A Step 1 triage writes .a365-workspace-detection.local.json via
 // a365-setup. If we have a language project but no cache, the model skipped
@@ -146,6 +291,26 @@ if (hasLanguageProject && !fs.existsSync(path.join(cwd, '.a365-workspace-detecti
 }
 
 // ── Check 2: Agent code wiring — framework-scoped when cache present ────────
+
+function toolSetCode(file) {
+  // An interface or implementation can declare this API without acquiring a tool set.
+  return readText(file).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+    .replace(/\b(?:Value)?Task\s*<\s*(?:[\w.:]+\.)?McpToolSet\s*\??\s*>\s*(?:[\w.:]+\.)?GetMcpToolSetAsync(?=\s*\()/g, ' ');
+}
+
+function hasUndisposedToolSet(code) {
+  for (const call of code.matchAll(/\bGetMcpToolSetAsync\s*\(/g)) {
+    const start = Math.max(...[';', '{', '}'].map(c => code.lastIndexOf(c, call.index))) + 1;
+    const prefix = code.slice(start, call.index);
+    if (/\bawait\s+using\s*(?:\(\s*)?(?:(?:var|[\w.]+\??)\s+\w+\s*=\s*)?await\s+(?:[\w.]+\s*\.\s*)?$/.test(prefix)) continue;
+    const assignment = prefix.match(/\b(\w+)\s*=\s*await\b[^;=]*$/);
+    if (!assignment) return true;
+    const variable = escapeRegex(assignment[1]);
+    const disposal = new RegExp(`\\b(?:await\\s+${variable}\\s*\\??\\.\\s*DisposeAsync\\s*\\(|await\\s+using\\s*\\(\\s*${variable}\\s*\\))`);
+    if (!disposal.test(code.slice(call.index))) return true;
+  }
+  return false;
+}
 
 function checkDotnet() {
   const csFiles = filterByName(allFiles, '.cs');
@@ -163,8 +328,8 @@ function checkDotnet() {
     expectedPackage   = 'Microsoft.Agents.A365.Tooling.Extensions.AzureAIFoundry';
   } else {
     // Default = Agent Framework (also covers "no cached stack" — preserves current behavior)
-    expectedSymbols   = ['GetMcpToolsAsync', 'AddToolServersToAgent', 'IMcpToolRegistrationService'];
-    symbolDescription = 'GetMcpToolsAsync or AddToolServersToAgent (Agent Framework)';
+    expectedSymbols   = ['GetMcpToolSetAsync', 'GetMcpToolsAsync', 'AddToolServersToAgent', 'IMcpToolRegistrationService'];
+    symbolDescription = 'GetMcpToolSetAsync, GetMcpToolsAsync or AddToolServersToAgent (Agent Framework)';
     expectedPackage   = 'Microsoft.Agents.A365.Tooling.Extensions.AgentFramework';
   }
 
@@ -177,6 +342,25 @@ function checkDotnet() {
   const hasToolingPkg = csprojFiles.some(f => fileContains(f, expectedPackage));
   if (!hasToolingPkg) {
     issues.push(`.NET: ${expectedPackage} not referenced in any .csproj — run: dotnet add package ${expectedPackage}`);
+  }
+
+  // 3.x per-turn MCP lifecycle (add-workiq-tools/SKILL.md § 4.0). Foundry needs no extra call.
+  if (!dotnetRequiresLifecycle(csprojFiles, allFiles, [expectedPackage, 'Microsoft.Agents.A365.Tooling']) || agentStack === 'azureaifoundry') return;
+  if (agentStack === 'semantickernel') {
+    if (anyFileContains(csFiles, 'AddToolServersToAgentAsync') && !anyFileContains(csFiles, 'RemoveToolServersAsync')) {
+      issues.push('.NET Semantic Kernel (tooling SDK 3.x): AddToolServersToAgentAsync is wired but no .cs file calls RemoveToolServersAsync — register the MCP tools on a per-turn Kernel.Clone() and call await _toolService.RemoveToolServersAsync(kernel) in finally when the turn ends (dotnet-workiq.md § "Semantic Kernel, 3.x — per-turn kernel")');
+    }
+    return;
+  }
+  const loadsTools = anyFileContains(csFiles, 'GetMcpToolsAsync') || anyFileMatches(csFiles, /\bAddToolServersToAgent\s*\(/);
+  const toolSetCalls = csFiles.filter(f => fileContains(f, 'GetMcpToolSetAsync')).map(toolSetCode)
+    .filter(code => /\bGetMcpToolSetAsync\s*\(/.test(code));
+  if (toolSetCalls.length === 0) {
+    if (loadsTools) {
+      issues.push('.NET Agent Framework (tooling SDK 3.x): MCP tools are loaded with GetMcpToolsAsync / AddToolServersToAgent, which never dispose their MCP clients — load them for each turn with await using var mcpTools = await _toolService.GetMcpToolSetAsync(...) in OnMessageAsync (dotnet-workiq.md § "Agent Framework (3.x — per-turn tool set)")');
+    }
+  } else if (toolSetCalls.some(hasUndisposedToolSet)) {
+    issues.push('.NET Agent Framework (tooling SDK 3.x): GetMcpToolSetAsync is called but the McpToolSet is never disposed — use await using var mcpTools = await _toolService.GetMcpToolSetAsync(...) (or DisposeAsync() in finally) so the turn\'s MCP connections close when it ends');
   }
 }
 
@@ -216,6 +400,14 @@ function checkNodejs() {
   const hasCorePkg = pkgJsonFiles.some(f => fileContains(f, '@microsoft/agents-a365-tooling"'));
   if (!hasCorePkg) {
     issues.push('Node.js: @microsoft/agents-a365-tooling (core) not in package.json — run: npm install @microsoft/agents-a365-tooling');
+  }
+
+  // 3.x per-turn MCP lifecycle (add-workiq-tools/SKILL.md § 4.0). The Claude extension has no
+  // closeToolServers — it closes the connection it lists tools with before returning.
+  if (agentStack !== 'openai' && agentStack !== 'langchain') return;
+  if (!nodeRequiresLifecycle(pkgJsonFiles, [extensionImport, '@microsoft/agents-a365-tooling'])) return;
+  if (anyFileContains(tsFiles, 'addToolServersToAgent') && !anyFileContains(tsFiles, 'closeToolServers')) {
+    issues.push(`${stackLabel} (tooling SDK 3.x): addToolServersToAgent is wired but no TS/JS file calls closeToolServers — build the agent for each turn, give the Client a close() that calls toolService.closeToolServers(agent), and call await client.close() in finally in every handler that calls getClient (nodejs-workiq.md § "${agentStack === 'openai' ? 'OpenAI Agents SDK' : 'LangChain'} — Wiring (3.x — per-turn lifecycle)")`);
   }
 }
 
@@ -278,6 +470,26 @@ function checkPython() {
   );
   if (!hasExtensionPkg) {
     issues.push(`${stackLabel}: ${expectedPackage} not in requirements.txt or pyproject.toml — append it (pip install does NOT update those files)`);
+  }
+
+  // 3.x per-turn MCP lifecycle (add-workiq-tools/SKILL.md § 4.0): a new service per turn and
+  // its cleanup method in finally. Foundry has no generated wiring.
+  const cleanupByStack = {
+    agentframework: { regex: /\.cleanup\(\s*\)/, name: 'cleanup()' },
+    openai:         { regex: /\.cleanup_all_servers\(\s*\)/, name: 'cleanup_all_servers()' },
+    googleadk:      { regex: /\.cleanup\(\s*\)/, name: 'cleanup()' },
+  };
+  const cleanup = cleanupByStack[agentStack];
+  if (!cleanup || !anyFileContains(pyFiles, 'add_tool_servers_to_agent')) return;
+  // Google ADK Path B copies the sample's own mcp_tool_registration_service.py, which keeps
+  // the sample's lifecycle — the 3.x gate applies to the PyPI extension only.
+  if (agentStack === 'googleadk' && filterByName(pyFiles, 'mcp_tool_registration_service.py').length > 0) return;
+  if (!pythonRequiresLifecycle(reqFiles, [expectedPackage, 'microsoft-agents-a365-tooling'])) return;
+  if (!anyFileMatches(pyFiles, cleanup.regex)) {
+    issues.push(`${stackLabel} (tooling SDK 3.x): add_tool_servers_to_agent is wired but no .py file calls ${cleanup.name} — create McpToolRegistrationService() for each turn and await tool_service.${cleanup.name} in finally when the turn ends (python-workiq.md § "SDK version gate")`);
+  }
+  if (agentStack === 'agentframework' && anyFileMatches(pyFiles, /^\s*(?:self\.)?mcp_servers_initialized\s*(?::[^#=\n]+)?=(?!=)/m)) {
+    issues.push(`${stackLabel} (tooling SDK 3.x): mcp_servers_initialized means MCP tools are set up once and reused across turns and users — set them up for every turn on a per-turn service and remove the flag (python-workiq.md § "Python Agent Framework — Wiring (3.x — per-turn lifecycle)")`);
   }
 }
 

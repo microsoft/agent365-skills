@@ -7,7 +7,7 @@ Source: [Agent365-Samples/python/agent-framework/sample-agent](https://github.co
 
 ## Required Dependencies (pyproject.toml)
 
-All `microsoft-agents-a365-*` packages went **GA at 1.0.0** on 2026-05-01. `microsoft-agents-hosting-aiohttp` is at 0.9.1.
+For a fresh Agent Framework host, use the split core and OpenAI provider. Keep existing working framework pins and providers on re-runs. WorkIQ is optional: install its Agent Framework adapter in `add-workiq-tools`, not when creating the host.
 
 ```toml
 [project]
@@ -16,14 +16,15 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     # Framework SDK (install one)
-    "agent-framework-azure-ai",                           # AgentFramework
+    "agent-framework-core >= 1.11, < 1.23",               # Agent Framework (with the next line)
+    "agent-framework-openai >= 1.0.1, < 2",
     # "openai-agents",                                    # OpenAI Agents SDK
     # "claude-agent-sdk >= 0.1.0",                        # Claude
     # "langchain", "langchain-openai", "langgraph",       # LangChain
     # "semantic-kernel",                                  # Semantic Kernel
 
     # Microsoft Agents SDK — hosting and integration
-    "microsoft-agents-hosting-aiohttp >= 1.0.0",
+    "microsoft-agents-hosting-aiohttp >= 1.10.0",
     "microsoft-agents-hosting-core",
     "microsoft-agents-authentication-msal",
     "microsoft-agents-activity",
@@ -36,60 +37,48 @@ dependencies = [
     "aiohttp",
     "uvicorn[standard] >= 0.20.0",
     "fastapi >= 0.100.0",
-    "httpx >= 0.24.1, < 0.28",
+    "httpx >= 0.28.1",
     "pydantic >= 2.0.0",
     "typing-extensions >= 4.0.0",
     "wrapt >= 1.15.0",
 
     # Microsoft Agent 365 SDK packages (GA 1.0.0)
-    "microsoft-agents-a365-runtime >= 1.0.0",
-    "microsoft-agents-a365-notifications >= 1.0.0",
-    "microsoft-agents-a365-observability-core >= 1.0.0",
-    "microsoft-agents-a365-observability-hosting >= 1.0.0",
+    "microsoft_agents_a365_runtime >= 1.0.0",
+    "microsoft_agents_a365_notifications >= 1.0.0",
     "microsoft-agents-a365-tooling >= 1.0.0",
 
     # MCP tooling adapter (install one matching your framework — parity with .NET IMcpToolRegistrationService)
-    "microsoft-agents-a365-tooling-extensions-agentframework >= 1.0.0",
+    # Agent Framework: add-workiq-tools installs its adapter only when WorkIQ is selected.
     # "microsoft-agents-a365-tooling-extensions-openai >= 1.0.0",
     # "microsoft-agents-a365-tooling-extensions-claude >= 1.0.0",
 
-    "microsoft-opentelemetry >= 1.2.0",
+    # Observability: the Microsoft OpenTelemetry distro. Don't add the
+    # microsoft-agents-a365-observability-* packages — Agent 365 SDK 3.x retires them.
+    "microsoft-opentelemetry[hosting] >= 1.2.0",
 ]
-
-[tool.uv]
-prerelease = "allow"
 ```
 
 Install:
 ```bash
-uv sync
-# or
-pip install -e .
+uv sync --no-install-project
 ```
+
+For a `requirements.txt` project, put the same selected dependencies there and run `python -m pip install -r requirements.txt` in the project environment. Never pass `--pre` to work around a missing stable adapter.
 
 ---
 
 ## Tested-against version matrix
 
-Patterns in this reference are validated against these versions. pip excludes pre-releases by default (unlike npm's `latest` dist-tag behavior), so a plain `pip install` is safer than the Node.js equivalent — but `[tool.uv] prerelease = "allow"` flips that, so be aware that uv will pick up pre-releases of the A365 packages.
+These are tested versions, not upper bounds. Keep new installs on stable A365 packages; do not enable previews globally in uv.
 
 | Package | Tested version | Pin |
 |---------|----------------|-----|
-| `microsoft-agents-hosting-aiohttp` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-hosting-core` | 0.9.x | unpinned |
-| `microsoft-agents-authentication-msal` | 0.9.x | unpinned |
-| `microsoft-agents-activity` | 0.9.x | unpinned |
-| `microsoft-agents-a365-runtime` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-a365-notifications` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-a365-observability-core` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-a365-observability-hosting` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-a365-tooling` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-agents-a365-tooling-extensions-agentframework` | 1.0.0 | `>= 1.0.0` |
-| `microsoft-opentelemetry` | 1.2.0 | `>= 1.2.0` |
-
-> If you want to **block** preview upgrades while uv has `prerelease = "allow"`, change the constraint to `== 1.0.0` (exact pin) on the A365 packages. Removing the `[tool.uv] prerelease = "allow"` line is now safe — `microsoft-opentelemetry` reached GA at `1.2.0`, so plain `pip install` / `uv sync` resolves stable versions without `--pre`.
-
-> **Preview package workarounds:** if you end up on a `microsoft-agents-a365-*` pre-release, expect type shapes to drift from the GA AgentInterface contract. Common compile-break: `add_tool_servers_to_agent` may require `initial_tools=[]` as a positional arg in preview vs keyword in GA. Pass `initial_tools=[]` explicitly to be safe. Downgrade to `== 1.0.0` if drift becomes painful.
+| `microsoft-agents-hosting-aiohttp` | 1.10.0 | `>= 1.10.0` (new host below) |
+| `microsoft-agents-hosting-core` / `microsoft-agents-authentication-msal` / `microsoft-agents-activity` | 1.10.0 | Resolved with the host |
+| `agent-framework-core` / `agent-framework-openai` | 1.22.0 / 1.17.0 | See split-provider requirements above |
+| `microsoft-agents-a365-runtime` / `microsoft-agents-a365-notifications` / `microsoft-agents-a365-tooling` | 2.0.0 | `>= 1.0.0` |
+| `microsoft-agents-a365-tooling-extensions-agentframework` | optional | Selected by `add-workiq-tools`; not required for hosting |
+| `microsoft-opentelemetry` | 1.6.0 | `>= 1.2.0` |
 
 ---
 
@@ -99,15 +88,14 @@ Patterns in this reference are validated against these versions. pip excludes pr
 # Copyright (c) Microsoft Corporation. All rights reserved.
 # Licensed under the MIT License.
 
-import asyncio
 import logging
 import os
 import re
 from agent_interface import AgentInterface
 from microsoft_agents.hosting.core import Authorization
 
-from agent_framework import ChatAgent
-from agent_framework.azure import AzureOpenAIChatClient
+from agent_framework import RawAgent
+from agent_framework.openai import OpenAIChatCompletionClient
 from microsoft_agents_a365.notifications import NotificationTypes
 
 logger = logging.getLogger(__name__)
@@ -131,41 +119,34 @@ class MyAgent(AgentInterface):
     """AI Teammate agent using AgentFramework."""
 
     def __init__(self):
-        # Persistent agent + its chat client. add-workiq-tools' setup_mcp_servers
-        # reassigns self.agent via add_tool_servers_to_agent(chat_client=self.chat_client,
-        # ...), so BOTH must live on self (not as locals) or MCP wiring breaks at runtime.
-        self.agent: ChatAgent | None = None
-        self.chat_client: AzureOpenAIChatClient | None = None
+        # Share the model client, not an agent carrying a caller's instructions or tools.
+        self.chat_client: OpenAIChatCompletionClient | None = None
 
-    def _create_chat_client(self) -> AzureOpenAIChatClient:
+    def _create_chat_client(self) -> OpenAIChatCompletionClient:
         endpoint   = os.environ["AZURE_OPENAI_ENDPOINT"]
         deployment = os.environ["AZURE_OPENAI_DEPLOYMENT"]
         api_version = os.getenv("AZURE_OPENAI_API_VERSION", "2024-05-01-preview")
         api_key    = os.getenv("AZURE_OPENAI_API_KEY")
 
         if api_key:
-            return AzureOpenAIChatClient(
-                endpoint=endpoint,
-                deployment=deployment,
+            return OpenAIChatCompletionClient(
+                azure_endpoint=endpoint,
+                model=deployment,
                 api_version=api_version,
                 api_key=api_key,
             )
         else:
             # Fall back to Azure CLI credential (DefaultAzureCredential)
             from azure.identity import DefaultAzureCredential
-            return AzureOpenAIChatClient(
-                endpoint=endpoint,
-                deployment=deployment,
+            return OpenAIChatCompletionClient(
+                azure_endpoint=endpoint,
+                model=deployment,
                 api_version=api_version,
                 credential=DefaultAzureCredential(),
             )
 
-    def _create_agent(self, tools: list | None = None) -> ChatAgent:
-        return ChatAgent(chat_client=self.chat_client, tools=tools or [])
-
     async def initialize(self) -> None:
         self.chat_client = self._create_chat_client()
-        self.agent = self._create_agent()
         logger.info("Agent initialized")
 
     async def process_user_message(
@@ -181,17 +162,9 @@ class MyAgent(AgentInterface):
         safe_name = _sanitize_display_name(user_name)
         prompt = AGENT_PROMPT_TEMPLATE.format(user_name=safe_name)
 
-        # add-workiq-tools rewrites this to pass the personalized prompt THROUGH
-        # setup_mcp_servers(instructions=prompt) — which rebuilds self.agent WITH the MCP
-        # tools attached — then runs self.agent.run(message). When WorkIQ isn't wired, the
-        # bare agent takes the prompt via system_prompt= at run time. Either way the prompt
-        # reaches the SAME persistent self.agent, so tools are never dropped. Mirrors:
-        # https://github.com/microsoft/Agent365-Samples/blob/main/python/agent-framework/sample-agent/agent.py
-        if hasattr(self, "setup_mcp_servers"):
-            await self.setup_mcp_servers(auth, auth_handler_name, context, instructions=prompt)
-            result = await self.agent.run(message)
-        else:
-            result = await self.agent.run(message, system_prompt=prompt)
+        # With WorkIQ, run the turn-local agent returned by registration instead.
+        agent = RawAgent(client=self.chat_client, instructions=prompt)
+        result = await agent.run(message)
         return self._extract_result(result)
 
     async def handle_agent_notification_activity(
@@ -213,12 +186,11 @@ class MyAgent(AgentInterface):
     def _extract_result(self, result) -> str:
         if isinstance(result, str):
             return result
-        if hasattr(result, "content"):
-            return str(result.content)
-        return str(result)
+        return result.text
 
     async def cleanup(self) -> None:
-        logger.info("Agent cleaned up")
+        if self.chat_client:
+            await self.chat_client.client.close()
 ```
 
 ---
@@ -238,13 +210,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from agent_interface import AgentInterface
-from microsoft_agents.hosting.core import Authorization
-
 from aiohttp import web
-from microsoft_agents_hosting_aiohttp import CloudAdapter
-from microsoft_agents_hosting_core import ActivityTypes
-from microsoft_agents.hosting.core.authorization import MsalConnectionManager
-from microsoft_agents.activity import ChannelId   # ChannelId lives in activity, NOT notifications
+from microsoft_agents.hosting.aiohttp import CloudAdapter, jwt_authorization_middleware, start_agent_process
+from microsoft_agents.hosting.core import AgentApplication, ApplicationOptions, MemoryStorage, RouteRank
+from microsoft_agents.authentication.msal import MsalConnectionManager
+from microsoft_agents.activity import Activity, ActivityTypes, ChannelId, load_configuration_from_env
 from microsoft_agents_a365.notifications import AgentNotification
 
 logger = logging.getLogger(__name__)
@@ -259,15 +229,16 @@ class GenericAgentHost:
         self._app: web.Application | None = None
 
     def _setup_handlers(self):
-        """Register all activity handlers on the adapter."""
+        """Register handlers on the application; the adapter handles transport."""
+        auth_handlers = [AUTH_HANDLER_NAME] if AUTH_HANDLER_NAME else []
 
-        @self._adapter.on_activity(ActivityTypes.members_added)
+        @self.agent_app.conversation_update("membersAdded")
         async def on_members_added(context, state):
             for member in context.activity.members_added or []:
                 if member.id != context.activity.recipient.id:
                     await context.send_activity("Hello! I can help you today.")
 
-        @self._adapter.on_activity(ActivityTypes.installation_update)
+        @self.agent_app.activity(ActivityTypes.installation_update)
         async def on_installation_update(context, state):
             action = getattr(context.activity, "action", None)
             if action == "add":
@@ -275,16 +246,16 @@ class GenericAgentHost:
             elif action == "remove":
                 await context.send_activity("Thank you for your time!")
 
-        @self._adapter.on_activity(ActivityTypes.message)
+        @self.agent_app.activity(ActivityTypes.message, auth_handlers=auth_handlers)
         async def on_message(context, state):
             # Immediate ack
             await context.send_activity("Got it — working on it…")
-            await context.send_activity({"type": "typing"})
+            await context.send_activity(Activity(type=ActivityTypes.typing))
 
-            # Pass the Authorization instance from the adapter (NOT a raw token string).
+            # Pass the application's Authorization instance (NOT a raw token string).
             # The agent class calls authorization.exchange_token(...) per turn for OBO /
             # agentic-user, or reads BEARER_TOKEN env when USE_AGENTIC_AUTH is false.
-            authorization = self._adapter.authorization
+            authorization = self.agent_app.auth
 
             # Typing indicator loop
             typing_active = True
@@ -292,7 +263,7 @@ class GenericAgentHost:
                 while typing_active:
                     await asyncio.sleep(4)
                     if typing_active:
-                        await context.send_activity({"type": "typing"})
+                        await context.send_activity(Activity(type=ActivityTypes.typing))
 
             typing_task = asyncio.create_task(typing_loop())
             try:
@@ -306,53 +277,58 @@ class GenericAgentHost:
             finally:
                 typing_active = False
                 typing_task.cancel()
+                await asyncio.gather(typing_task, return_exceptions=True)
 
         # AgentNotification routes inbound A365 notifications (email, WPX, etc.). It is a
-        # CLASS that wraps the app — instantiate it with the adapter, then use its
+        # CLASS that wraps the app — instantiate it with the application, then use its
         # on_agent_notification decorator. It is NOT a module-level function.
-        notifications = AgentNotification(self._adapter)
+        notifications = AgentNotification(self.agent_app)
 
         @notifications.on_agent_notification(
-            ChannelId(channel="agents", sub_channel="*")
+            ChannelId(channel="agents", sub_channel="*"), auth_handlers=auth_handlers, rank=RouteRank.FIRST
         )
         async def on_notification(context, state, notification):
             # instrument-observability adds its per-turn app-only token prefetch here too
             # (await self._setup_observability_token(...)) — notification turns emit spans.
-            notification_type = getattr(context.activity, "name", None)
+            notification_type = notification.notification_type
             reply = await self._agent.handle_agent_notification_activity(
                 notification_type,
                 context.activity.value,
                 context,
-                None,
+                self.agent_app.auth,
                 AUTH_HANDLER_NAME or None,
             )
             if reply:
                 await context.send_activity(reply)
 
-    async def start_server(self):
-        await self._agent.initialize()
-
+    def create_app(self) -> web.Application:
         # MsalConnectionManager reads all CONNECTIONS__* / AGENTAPPLICATION__* env vars
         # and resolves the right token issuer per service URL. Do NOT pass raw
         # client_id / client_secret / tenant_id to the adapter — the connection
         # manager owns that. Kept on the host (self.connection_manager) because
         # instrument-observability mints app-only telemetry tokens from the same
         # connection; CloudAdapter does not expose it publicly.
-        self.connection_manager = MsalConnectionManager.from_environment()
+        config = load_configuration_from_env(os.environ)
+        self.connection_manager = MsalConnectionManager(config=config)
         self._adapter = CloudAdapter(connection_manager=self.connection_manager)
+        options = ApplicationOptions.from_config(config)
+        options.storage = MemoryStorage()
+        self.agent_app = AgentApplication(options=options, connection_manager=self.connection_manager, config=config)
         self._setup_handlers()
 
-        self._app = web.Application()
+        @web.middleware
+        async def authenticate(request, handler):
+            if request.method == "GET" and request.path == "/api/health":
+                return await handler(request)
+            return await jwt_authorization_middleware(request, handler)
+
+        self._app = web.Application(middlewares=[authenticate])
+        self._app["agent_configuration"] = config
         self._app.router.add_post("/api/messages", self._handle_messages)
         self._app.router.add_get("/api/health", self._handle_health)
-
-        port = int(os.getenv("PORT", "3978"))
-        runner = web.AppRunner(self._app)
-        await runner.setup()
-        site = web.TCPSite(runner, "0.0.0.0", port)
-        await site.start()
-        logger.info(f"Agent server running on port {port}")
-        await asyncio.Event().wait()  # keep running
+        self._app.on_startup.append(lambda app: self._agent.initialize())
+        self._app.on_cleanup.append(lambda app: self._agent.cleanup())
+        return self._app
 
     async def _handle_messages(self, request: web.Request) -> web.Response:
         # Per-request log — cheap "did Teams reach us?" debugging default.
@@ -366,11 +342,11 @@ class GenericAgentHost:
             f"from={(body.get('from') or {}).get('name')} text={text}"
         )
         # Belt-and-suspenders: if the SDK exposes an on_turn_error hook on the adapter
-        # (Bot-Framework convention), configure it in start_server(). The outer try/except
+        # (Bot-Framework convention), configure it in create_app(). The outer try/except
         # here catches anything that escapes — auth/context-setup errors or hook-internal
         # throws — and returns 500 so we don't crash the aiohttp event loop.
         try:
-            return await self._adapter.process(request)
+            return await start_agent_process(request, self.agent_app, self._adapter)
         except Exception as err:
             logger.exception("[/api/messages] adapter.process raised", exc_info=err)
             return web.Response(status=500, text='{"error":"Internal server error"}',
@@ -382,15 +358,16 @@ class GenericAgentHost:
         body = json.dumps({"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()})
         return web.Response(text=body, content_type="application/json")
 
-    async def cleanup(self):
-        await self._agent.cleanup()
-
-
 def create_and_run_host(agent_class: Type[AgentInterface]):
     """Entry point — instantiates the agent class and starts the host server."""
     agent = agent_class()
     host = GenericAgentHost(agent)
-    asyncio.run(host.start_server())
+    web.run_app(host.create_app(), port=int(os.getenv("PORT", "3978")))
+
+
+if __name__ == "__main__":
+    from agent import MyAgent
+    create_and_run_host(MyAgent)
 ```
 
 ---
@@ -431,55 +408,6 @@ class AgentInterface(ABC):
         auth_handler_name: str | None,
     ) -> str | None:
         return None
-```
-
----
-
-## mcp_tool_registration_service.py — MCP Tool Loader (parity with .NET DI)
-
-For parity with the .NET `IMcpToolRegistrationService` DI hook, Python uses a module-level singleton that wraps the SDK's `McpToolServerConfigurationService`. The agent class instantiates this once and reuses it across turns.
-
-```python
-# mcp_tool_registration_service.py
-# A365 MCP — single instance imported by agent.py.
-# Wraps the SDK's McpToolServerConfigurationService and resolves servers
-# from ToolingManifest.json. The add-workiq-tools skill writes servers to
-# that file; this service reads them at runtime.
-
-import logging
-from microsoft_agents_a365_tooling import McpToolServerConfigurationService
-
-logger = logging.getLogger(__name__)
-
-
-class McpToolRegistrationService:
-    def __init__(self) -> None:
-        self._service = McpToolServerConfigurationService()
-        self._cache: dict[str, list] = {}
-
-    async def discover_and_connect_servers(
-        self, conversation_id: str, authorization, auth_handler_name: str, context
-    ) -> list:
-        """Resolve MCP tools for a conversation; cached after first call per turn."""
-        if conversation_id in self._cache:
-            return self._cache[conversation_id]
-
-        # Notify the user (informative update) while tools load.
-        await context.send_activity({"type": "typing"})
-        tools = await self._service.get_mcp_tools_async(
-            authorization=authorization,
-            auth_handler_id=auth_handler_name,
-            context=context,
-        )
-        self._cache[conversation_id] = tools
-        return tools
-
-    async def cleanup(self) -> None:
-        await self._service.cleanup()
-
-
-# Module-level singleton — import this from agent.py.
-mcp_tool_service = McpToolRegistrationService()
 ```
 
 ---
@@ -529,12 +457,12 @@ Every key below is consumed by something specific. Comments indicate run-target 
 | Key | Consumer | Required when |
 |---|---|---|
 | `AZURE_OPENAI_*` / `OPENAI_API_KEY` | `agent.py` LLM client constructor | always |
-| `PORT` | `host_agent_server.py` (`web.TCPSite`) | always |
+| `PORT` | `host_agent_server.py` (`web.run_app`) | always |
 | `PYTHON_ENVIRONMENT` | App code convention (`Development` / `Production`). Python SDK does NOT have a NODE_ENV-style silent-401 gate, so this is mostly informational. | annotate target |
 | `AUTH_HANDLER_NAME` | Python agent code at runtime to pick the active handler. `AGENTIC` in prod; empty leaves the agent with no handler. | prod / dev tunnel |
 | `USE_AGENTIC_AUTH` | Per-project sample code (NOT the SDK) — switches between agentic-auth and `BEARER_TOKEN` paths for MCP. `true` for prod, `false` for local. | always (project-dependent) |
-| `CONNECTIONS__SERVICE_CONNECTION__SETTINGS__{CLIENTID,CLIENTSECRET,TENANTID}` | `MsalConnectionManager.from_environment()` → outbound auth for Teams replies | prod / dev tunnel |
-| `CONNECTIONSMAP_0_{SERVICEURL,CONNECTION}` | Connection routing | prod / dev tunnel |
+| `CONNECTIONS__SERVICE_CONNECTION__SETTINGS__{CLIENTID,CLIENTSECRET,TENANTID}` | `MsalConnectionManager(config=...)` → outbound auth for Teams replies | use the project's provisioned connection settings |
+| `CONNECTIONSMAP__0__{SERVICEURL,CONNECTION}` | Connection routing | prod / dev tunnel |
 | `AGENTAPPLICATION__USERAUTHORIZATION__HANDLERS__AGENTIC__SETTINGS__{TYPE,SCOPES}` | Auth-handler settings | prod / dev tunnel |
 | `ENABLE_A365_OBSERVABILITY_EXPORTER` | `microsoft-opentelemetry` distro (single canonical read) | prod (`=true`) / local (`=false`) |
 | `agent365Observability__agentId`, `__tenantId` | Stamped by `a365 setup all`; read by observability wiring for `AgentDetails` → MAC portal grouping | prod / dev tunnel |
@@ -571,8 +499,8 @@ AGENTAPPLICATION__USERAUTHORIZATION__HANDLERS__AGENTIC__SETTINGS__SCOPES=https:/
 CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTID=
 CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTSECRET=
 CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID=
-CONNECTIONSMAP_0_SERVICEURL=*
-CONNECTIONSMAP_0_CONNECTION=SERVICE_CONNECTION
+CONNECTIONSMAP__0__SERVICEURL=*
+CONNECTIONSMAP__0__CONNECTION=SERVICE_CONNECTION
 
 # ── Observability (prod / dev tunnel) ───────────────────────────────────────
 ENABLE_A365_OBSERVABILITY_EXPORTER=true
@@ -603,10 +531,10 @@ When `make-ai-teammate` Phase 8 runs for a Python project, the skill reads `runT
 |------|-----|
 | `load_dotenv()` at top of `host_agent_server.py` before any imports | Env vars must be set before SDK packages read them at import time |
 | `_sanitize_display_name()` strips control characters | `context.activity.from_property.name` is user-controlled text; prevents prompt injection |
-| `AgentNotification(self._adapter).on_agent_notification(ChannelId(channel="agents", sub_channel="*"))` | Subscribes to all agent notification subtypes including email and WPX_COMMENT. `AgentNotification` is a class wrapping the app — NOT a module-level function. `ChannelId` is imported from `microsoft_agents.activity`. |
+| `AgentNotification(self.agent_app).on_agent_notification(ChannelId(channel="agents", sub_channel="*"))` | Subscribes to agent notifications on the application, not the transport adapter. |
 | Typing indicator loop at 4 s | Prevents Teams from clearing the typing indicator before the LLM responds |
 | `requires-python = ">=3.11"` | `str | None` union syntax requires 3.10+; `asyncio.TaskGroup` requires 3.11+ |
-| Outer `try/except` around `self._adapter.process(request)` in `_handle_messages` | Bot-Framework convention exposes an `on_turn_error` hook on adapters that catches errors inside the turn lifecycle. If your `microsoft-agents-hosting` version exposes that hook, configure it in `start_server()` (`self._adapter.on_turn_error = ...`). The outer try/except in `_handle_messages` is the belt-and-suspenders fallback that catches anything escaping the hook (pre-turn auth failures, hook-internal throws), preventing the aiohttp event loop from crashing on `unhandled exception`. |
+| `start_agent_process(request, self.agent_app, self._adapter)` | Validated messages go through SDK transport and application routing. The health endpoint does not require authentication. |
 | Per-request log line in `_handle_messages` | Cheap "did Teams reach us?" debugging default. Removable in prod if log volume matters. |
 
 ---
@@ -672,9 +600,10 @@ class MyAgent(AgentInterface):
     """AI Teammate agent using the OpenAI Agents SDK."""
 
     def __init__(self):
-        # Persistent agent — created ONCE and reused across turns. add-workiq-tools'
-        # setup_mcp_servers reassigns this SAME attribute (self.agent) via
-        # add_tool_servers_to_agent, so the MCP tools live on it. mcp_servers=[] gives
+        # Persistent agent — created ONCE. add-workiq-tools' setup_mcp_servers passes it to
+        # add_tool_servers_to_agent: on tooling SDK 2.x it reassigns this SAME attribute
+        # (self.agent), so the MCP tools live on it; on 3.x it's the base agent each turn's
+        # copy is built from, and it's never reassigned. mcp_servers=[] gives
         # dataclasses.replace() a field to carry forward before WorkIQ is wired.
         self.agent: Agent | None = None
         self.mcp_servers: list = []
@@ -877,7 +806,6 @@ dependencies = [
 ]
 
 [tool.uv]
-prerelease = "allow"
 override-dependencies = [
     # Pin OTel stack — google-adk requires sdk<1.39.0
     "opentelemetry-api>=1.38.0,<1.39.0",
@@ -1111,6 +1039,7 @@ class MyAgent(AgentInterface):
 ## agent.py — Semantic Kernel variant (best-effort)
 
 No official Python Semantic Kernel + AI Teammate sample exists in Agent365-Samples. This is a best-effort pattern.
+This variant provides hosting, not a v3 WorkIQ connector. For Python WorkIQ on v3, migrate to Agent Framework.
 
 ```toml
 # pyproject.toml additions

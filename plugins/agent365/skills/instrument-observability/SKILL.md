@@ -862,12 +862,6 @@ Telemetry is exported over the S2S route with an app-only token for the agent id
   Older `a365 setup all --aiteammate` versions print a PowerShell script that grants the role; run that script if its action item is still pending.
 - **Do not** add the delegated `OtelWrite` scope or run a delegated consent flow to authorize telemetry. Delegated tokens are rejected by the S2S route. Only agents still on an old SDK that exports over the delegated route need that grant, and they should migrate instead (see "Migrating delegated telemetry" in Phase 3).
 
-### Node.js and .NET SDK `/otlp/` URL Path Bug
-
-The Node.js SDK (`@microsoft/agents-a365-observability@0.2.0-preview.5`) and .NET SDK (`0.3.4-beta`) include `/otlp/` in the S2S export URL path. The Power Platform PFAT gateway returns `401 MSAuth10AuthenticatorTypeUnknown` on this path. Python SDK `0.1.0` does NOT include `/otlp/` and works correctly.
-
-**Status:** Awaiting SDK fix. No workaround should be applied in generated code — this is an SDK-level issue.
-
 ### S2S Endpoint Path — Set the Route Flag in Every Auth Mode
 
 The distros default to the delegated route (`/observability/tenants/{tenantId}/otlp/agents/{agentId}/traces`), which rejects app-only tokens. Every agent — `agentic-user`, `obo`, and `s2s` — must select the S2S route (`/observabilityService/...`) explicitly:

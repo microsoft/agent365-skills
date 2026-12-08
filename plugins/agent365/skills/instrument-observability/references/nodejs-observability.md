@@ -3,11 +3,14 @@
 Authoritative package versions and code patterns for instrumenting A365 observability
 into a Node.js agent. Aligned with `@microsoft/opentelemetry` **GA 1.0.x** (updated 2026-05-11).
 
-> **Major shift from earlier 0.x:** the three legacy packages
+> **Major shift from earlier 0.x:** the legacy observability packages
 > (`@microsoft/agents-a365-observability`, `@microsoft/agents-a365-observability-hosting`,
-> `@microsoft/agents-a365-runtime`) are **deprecated**. Everything ships from a single
-> package now: `@microsoft/opentelemetry`. See `MIGRATION_A365.md` in the distro repo
-> for the authoritative migration guide.
+> `@microsoft/agents-a365-observability-extensions-openai`,
+> `@microsoft/agents-a365-observability-extensions-langchain`) are **retired** — Agent 365 SDK 3.x
+> no longer builds or releases them. Everything ships from a single package now:
+> `@microsoft/opentelemetry`. `@microsoft/agents-a365-runtime` is still maintained, but 3.x drops
+> its observability exports (`getObservabilityAuthenticationScope()`, `PROD_OBSERVABILITY_SCOPE`).
+> See `MIGRATION_A365.md` in the distro repo for the authoritative migration guide.
 >
 > **Sample-lag note (2026-05):** `Agent365-Samples/nodejs/langchain/sample-agent` has migrated to `@microsoft/opentelemetry` and matches the patterns in this reference. `Agent365-Samples/nodejs/openai/sample-agent` still imports from the legacy `@microsoft/agents-a365-observability*` packages as of this writing — the skill direction (unified `@microsoft/opentelemetry`) is forward-looking. If a user's project already has the legacy imports from following the OpenAI sample literally, the skill should migrate them to `@microsoft/opentelemetry` during the wiring step rather than co-existing.
 >
@@ -641,6 +644,8 @@ async function handleMessage(turnContext: TurnContext, state: ApplicationTurnSta
 > **No more `getObservabilityAuthenticationScope()` import.** The default scope
 > (`api://9b975845-388f-4429-889e-eab1ef63949c/.default`) is applied automatically.
 > Override via `a365.observabilityScopeOverride` or `a365.authScopes` if needed.
+> `@microsoft/agents-a365-runtime` 3.x no longer exports `getObservabilityAuthenticationScope()`
+> or `PROD_OBSERVABILITY_SCOPE`, so remove any remaining import before upgrading.
 
 ---
 
