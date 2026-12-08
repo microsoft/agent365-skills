@@ -167,6 +167,7 @@ let cachedLanguage = '';
 // declined branch IS the valid completion state. add-workiq-tools/SKILL.md
 // Phase 4.5 "On No" writes this back to the detection cache.
 let wordMentionDeclined = false;
+let workiqPreflightOutcome;
 try {
   const cachePath = path.join(cwd, '.a365-workspace-detection.local.json');
   if (fs.existsSync(cachePath)) {
@@ -174,6 +175,7 @@ try {
     agentStack          = normalizeStack(cache.agentStack);
     cachedLanguage      = normalizeLanguage(cache.programmingLanguage);
     wordMentionDeclined = cache.wordMentionDeclined === true;
+    workiqPreflightOutcome = cache.workiqPreflightOutcome;
   }
 } catch {
   // Cache unreadable — fall through to loose detection
@@ -213,6 +215,7 @@ if (cachedLanguage === 'python' && agentStack === 'semantickernel') {
 // ── Check 1: ToolingManifest.json exists and contains a WorkIQ server ───────
 
 const manifestPath = path.join(cwd, 'ToolingManifest.json');
+let manifestAbsentOrEmpty = !fs.existsSync(manifestPath);
 let manifestHasWorkIQ = false;
 // Track mcp_WordServer specifically — gates the Phase 4.5 @mention enforcement
 // later in this validator. The exact catalog name is `mcp_WordServer`; we also
@@ -228,6 +231,7 @@ if (fs.existsSync(manifestPath)) {
     const entries  = Array.isArray(manifest)
                        ? manifest
                        : (manifest.mcpServers ?? manifest.servers ?? []);
+    manifestAbsentOrEmpty = Array.isArray(manifest.mcpServers ?? manifest.servers ?? manifest) && entries.length === 0;
     manifestHasWorkIQ = entries.some(entry => {
       const name = (entry.mcpServerName ?? entry.name ?? entry.uniqueName ?? '').toLowerCase();
       return name.includes('workiq') || name.includes('work_iq') || name.includes('mail') ||
@@ -261,6 +265,20 @@ const reqFiles     = filterByName(allFiles, 'requirements.txt', 'pyproject.toml'
 const isDotnet = csprojFiles.length > 0;
 const isNodejs = !isDotnet && pkgJsonFiles.length > 0 && tsFiles.length > 0;
 const isPython = !isDotnet && !isNodejs && (pyFiles.length > 0 || reqFiles.length > 0);
+
+if (isPython && cachedLanguage === 'python' && agentStack === 'agentframework' &&
+    workiqPreflightOutcome === 'python-af-no-compatible-stable-v3' && manifestAbsentOrEmpty) {
+  const requirements = reqFiles.map(f => readText(f).replace(/#.*$/gm, '')).join('\n').toLowerCase().replace(/_/g, '-');
+  const adapter = 'microsoft-agents-a365-tooling-extensions-agentframework';
+  if (requirements.includes('agent-framework-core') && requirements.includes('agent-framework-openai') &&
+      !requirements.includes(adapter) && ![...pythonEnvironments()].some(env => installedPythonVersion(env, adapter)) &&
+      !anyFileMatches(pyFiles, /\b(?:add_tool_servers_to_agent|McpToolRegistrationService)\b/)) {
+    process.stdout.write(JSON.stringify({
+      ok: true, note: 'Phase 0B found no compatible stable v3 Python Agent Framework adapter. WorkIQ was not added.',
+    }));
+    process.exit(0);
+  }
+}
 
 // ── Detection cache must exist when a language project is detected ──────────
 // Phase 0A Step 1 triage writes .a365-workspace-detection.local.json via

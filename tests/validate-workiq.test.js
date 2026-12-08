@@ -380,6 +380,37 @@ describe('validate-workiq — tooling SDK 3.x lifecycle (Python)', () => {
   const AF = 'microsoft-agents-a365-tooling-extensions-agentframework';
   const ADK = 'microsoft-agents-a365-tooling-extensions-googleadk';
 
+  test('only the recorded unavailable-adapter preflight permits an unchanged split-provider host', () => {
+    const cache = { programmingLanguage: 'Python', agentStack: 'Agent Framework' };
+    const marked = { ...cache, workiqPreflightOutcome: 'python-af-no-compatible-stable-v3' };
+    const files = {
+      '.a365-workspace-detection.local.json': JSON.stringify(marked),
+      'requirements.txt': 'agent-framework-core\nagent-framework-openai\nmicrosoft-agents-a365-tooling',
+      'agent.py': 'from agent_framework import RawAgent',
+    };
+    function check(overrides) {
+      const dir = createFixture({ ...files, ...overrides });
+      try { return runValidator(VALIDATOR, dir); } finally { cleanup(dir); }
+    }
+
+    assert.match(check({}).note, /WorkIQ was not added/);
+    assert.equal(check({ 'ToolingManifest.json': '{"mcpServers":[]}' }).ok, true);
+    const retry = check({ '.a365-workspace-detection.local.json': JSON.stringify(cache) });
+    assert.equal(retry.ok, false);
+    assert.match(retry.reason, /ToolingManifest.json not found/);
+    for (const partial of [
+      { 'ToolingManifest.json': MANIFEST_VALID },
+      { 'ToolingManifest.json': '{invalid' },
+      { 'requirements.txt': `${files['requirements.txt']}\n${AF}>=3` },
+      { '.venv/Lib/site-packages/microsoft_agents_a365_tooling_extensions_agentframework-3.0.0.dist-info/METADATA': '' },
+      { 'agent.py': 'await service.add_tool_servers_to_agent(...)' },
+      { 'requirements.txt': 'agent-framework' },
+      { '.a365-workspace-detection.local.json': JSON.stringify({ ...marked, agentStack: 'OpenAI' }) },
+    ]) {
+      assert.equal(check(partial).ok, false, JSON.stringify(partial));
+    }
+  });
+
   test('Semantic Kernel on v3 stops before requiring a manifest or a retired connector', () => {
     const dir = createFixture({
       '.a365-workspace-detection.local.json': cacheFor('Python', 'Semantic Kernel'),

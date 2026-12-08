@@ -24,6 +24,7 @@ hooks:
       timeout: 30000
     - type: prompt
       prompt: |
+        If this run stopped at the fresh Python Agent Framework preflight, return {"ok": true} only if the stable-only resolver confirmed no compatible v3 adapter, that outcome was recorded as specified in Phase 0B, and no WorkIQ artifacts were changed. Do not apply the installation checklist to that outcome.
         Before ending, verify ALL of the following:
         1. Agent type was correctly detected (.NET AgentFramework, Node.js, or Python).
         2. a365 develop list-available was run, results were shown to the user, and the selection options were populated from the CLI output (not a hardcoded list).
@@ -108,6 +109,8 @@ The stop hook (`validate-add-workiq-tools.js`) will fail the session at end if t
 
 Load from cache: `agentStack`, `programmingLanguage`, `usesTeamsOrCopilot`, `agentType`, `authMode` (if previously stored).
 
+On **every invocation**, remove `workiqPreflightOutcome` from the cache if present, preserving all other fields. Do this before confirmation or retrying the resolver: a previous feed result is not evidence for this run.
+
 Present the loaded values in one message and wait for confirmation:
 
 ```
@@ -165,7 +168,7 @@ WorkIQ extension adapters are only published by Microsoft for a subset of framew
 
 **Python Semantic Kernel:** Stop here for new projects or v3 upgrades, before running the catalog CLI, changing the manifest, or installing packages. Tell the user: “The Python Semantic Kernel WorkIQ connector is retired from Agent 365 SDK v3. Earlier releases remain available. For v3, migrate the agent to Microsoft Agent Framework, then re-run this skill.” Do not swap frameworks or downgrade the SDK automatically. Only use §4.10 for an existing project staying on 2.x with both `microsoft-agents-a365-tooling` and `microsoft-agents-a365-tooling-extensions-semantickernel` already resolved to stable 2.x in its project environment. If the project has only a legacy lockfile, have the user restore it first; do not infer compatibility from an unbounded requirement.
 
-**Fresh Python Agent Framework host using `agent-framework-core` + `agent-framework-openai`, without an existing WorkIQ adapter:** Before changing the manifest, dry-run the project resolver with `microsoft-agents-a365-tooling-extensions-agentframework>=3,<4` and the project's other requirements. If no compatible stable release is available, leave the working host unchanged and report that WorkIQ must wait for stable v3 on this feed. Do not select a dev wheel or fall back to the 2.x connector's all-provider `agent-framework` dependency. Existing working 2.x registrations keep their version and wiring.
+**Fresh Python Agent Framework host using `agent-framework-core` + `agent-framework-openai`, without an existing WorkIQ adapter:** Before changing the manifest, dry-run the stable-only project resolver with `microsoft-agents-a365-tooling-extensions-agentframework>=3,<4` and the project's other requirements. If it confirms no compatible stable adapter, stop and report that WorkIQ must wait; do not change the host. For a fresh host (no configured servers, declared or installed adapter, or MCP wiring), record only `"workiqPreflightOutcome": "python-af-no-compatible-stable-v3"` in the existing detection cache, preserving all other fields. Leave `has_workiq` unchanged. Do **not** record this outcome on success, connectivity/authentication errors, unrelated solver errors, or an unattempted check. Do not select a dev wheel or fall back to the 2.x connector's all-provider `agent-framework` dependency. Existing working 2.x registrations keep their version and wiring.
 
 For the ❌ rows, show this message (substitute the values and list the supported stacks for that language):
 
